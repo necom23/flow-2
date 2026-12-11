@@ -20,6 +20,13 @@ for path in [a for a in args if a != "--check"]:
         print("Q%-2s %-8s %-5s %5ss  attendu=%-18s réponse=%s %s" % (
             r.get("k"), r.get("mode"), r.get("typed"), r.get("secs"), r.get("exp"),
             (r.get("answer") or "")[:40], r.get("err") or r.get("note") or ""))
+    for f in rep.get("in_field", []):
+        print("   souris dans une case :", "ok " if f.get("ok") else "RATÉ", f.get("seen") or f.get("err", "")[-300:])
+        if not f.get("ok"):
+            bad = True
+    if "in_field" in rep and not rep["in_field"]:
+        print("   souris dans une case : aucune case trouvée")
+        bad = True
     for s in rep.get("statuses", []):
         print("   page:", s)
     if not check:

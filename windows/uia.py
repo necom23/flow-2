@@ -607,6 +607,66 @@ def _parent(el):
         return None
 
 
+def _field_and_page(el):
+    """Souris dans une case de la page : (case, page) ; sinon (None, None).
+    La case est un champ, ou la petite page intégrée d'un éditeur (TinyMCE) ;
+    la page est le document le plus haut (celui du navigateur)."""
+    u = U()
+    field, page, cur = None, None, el
+    for _ in range(30):
+        snap = _snapshot(cur)
+        if snap is None:
+            break
+        ct = _val(snap, P_CT)
+        if ct == T_WINDOW:
+            break
+        if field is None and ct in (T_EDIT, T_SPINNER) and not _is_search(snap):
+            field = cur
+        if ct == T_DOCUMENT:
+            if _s(snap, P_FRAMEWORK, cached=False) not in BROWSER_FRAMEWORKS:
+                return None, None          # Word, Bloc-notes
+            if page is not None and field is None and (_rich_editable(page) or _editor_frame(page)):
+                field = page_el
+            page, page_el = snap, cur
+        nxt = _parent(cur)
+        if nxt is None:
+            break
+        cur = nxt
+    if field is None or page is None:
+        return None, None
+    try:
+        if u.CompareElements(field, page_el):
+            return None, None              # la page elle-même
+    except Exception:
+        pass
+    return field, page
+
+
+def _question_before_field(field, page):
+    """Souris DANS la case de réponse (11/12 : Thomas, essais Moodle) : la
+    question est le dernier vrai texte avant cette case dans la page."""
+    u = U()
+    nodes = walk(page)
+    at = None
+    for i, n in enumerate(nodes):
+        if n["kind"] == "field":
+            try:
+                if u.CompareElements(n["el"], field):
+                    at = i
+                    break
+            except Exception:
+                pass
+    if at is None:
+        return ""
+    for n in reversed(nodes[max(0, at - 40):at]):
+        if n["kind"] in ("field", "option", "select"):
+            break                          # case précédente : autre question
+        t = (n.get("text") or "").strip() if n["kind"] == "text" else ""
+        if len(t) >= 15 and not re.match(r"(?i)(question \d|noté sur|pas encore|texte de la question)", t):
+            return t[:600]
+    return ""
+
+
 def _hover_read(x, y):
     """→ (texte, pid, statut) ; statut = ok / field / big / empty."""
     u = U()
@@ -624,8 +684,21 @@ def _hover_read(x, y):
     if snap is None:
         return "", pid, "empty"
     ct = _val(snap, P_CT)
+    if ct != T_TEXT:
+        field, page = _field_and_page(el)
+        if field is not None:
+            q = _question_before_field(field, page)
+            if q:
+                LOG("analyse: souris dans la case de réponse → question juste au-dessus")
+                return q, pid, "ok"
+            return "", pid, "field"
     if ct in (T_EDIT, T_SPINNER):
         return "", pid, "field"
+    r = _rect(snap)
+    if ct not in (T_TEXT, T_LINK) and r and r[3] - r[1] > 260 and ct != T_DOCUMENT:
+        # Grande zone : son 1er texte serait le haut de la page
+        # (« Passer au contenu principal »), pas la question.
+        return "", pid, "big"
     if ct == T_DOCUMENT and _s(snap, P_FRAMEWORK, cached=False) not in BROWSER_FRAMEWORKS:
         return "", pid, "field"           # Word, Bloc-notes : zone de saisie
     text = "" if ct == T_DOCUMENT else _text_of(snap)

@@ -274,6 +274,29 @@ def main(args):
             time.sleep(0.4)
         time.sleep(1.2)
         if "moodle" in page.lower():
+            # Souris posée DANS chaque case (éditeur, réponse courte) : Flow doit
+            # lire la question juste au-dessus, pas le haut de la page.
+            rep["in_field"] = []
+            try:
+                u = uia.U()
+                doc = uia._find_document(u.ElementFromHandle(hwnd))
+                fields = [n["el"] for n in uia.walk(uia._snapshot(doc)) if n["kind"] == "field"]
+                questions = [norm(q["q"]) for q in qs]
+                for f in fields:
+                    winsys.set_cursor(12, 300)
+                    winsys.click_at(12, 300)
+                    uia.scroll_into_view(f)
+                    time.sleep(1.2)
+                    rc = uia.element_rect(f)
+                    x, y = (rc[0] + rc[2]) // 2, rc[1] + min(25, (rc[3] - rc[1]) // 2)
+                    winsys.set_cursor(x, y)
+                    time.sleep(0.4)
+                    seen, _p = uia.hover_question(x, y)
+                    ok = bool(seen) and any(norm(seen)[:25] in qq for qq in questions)
+                    rep["in_field"].append({"pos": [x, y], "seen": (seen or "")[:80], "ok": ok})
+                    log("souris dans la case", (x, y), "→", repr((seen or "")[:60]), "ok" if ok else "RATÉ")
+            except Exception:
+                rep["in_field"].append({"err": traceback.format_exc(), "ok": False})
             try:
                 rep["tree"] = dump_tree(hwnd)
             except Exception:
