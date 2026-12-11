@@ -123,18 +123,18 @@ def find_window(title_part, timeout=25):
     return None
 
 
-def find_question(hwnd, text, timeout=8):
+def find_question(hwnd, text, timeout=8, prefix=False):
     """Élément texte de la page qui contient la question (le navigateur
     n'expose sa page qu'après la première demande : on réessaie)."""
     end = time.time() + timeout
     while True:
-        el = _find_question(hwnd, text)
+        el = _find_question(hwnd, text, prefix)
         if el is not None or time.time() > end:
             return el
         time.sleep(0.5)
 
 
-def _find_question(hwnd, text):
+def _find_question(hwnd, text, prefix=False):
     u = uia.U()
     root = u.ElementFromHandle(hwnd)
     doc = uia._find_document(root) or root
@@ -144,10 +144,29 @@ def _find_question(hwnd, text):
     want, stack = norm(text), [snap]
     while stack:
         el = stack.pop()
-        if uia._val(el, uia.P_CT) == uia.T_TEXT and want in norm(uia._s(el, uia.P_NAME)):
-            return el
+        if uia._val(el, uia.P_CT) == uia.T_TEXT:
+            nm = norm(uia._s(el, uia.P_NAME))
+            if (nm.startswith(want) if prefix else want in nm):
+                return el
         stack.extend(reversed(uia._kids(el)))
     return None
+
+
+def dump_tree(hwnd, max_lines=700):
+    """Relevé brut de la page (type, nom, valeur modifiable ?) pour diagnostiquer."""
+    u = uia.U()
+    doc = uia._find_document(u.ElementFromHandle(hwnd))
+    snap = uia._snapshot(doc)
+    out, stack = [], [(snap, 0)] if snap is not None else []
+    while stack and len(out) < max_lines:
+        el, d = stack.pop()
+        kids = uia._kids(el)
+        out.append("%s%s %d %r v=%s ro=%s val=%r" % (
+            "  " * min(d, 20), uia._val(el, uia.P_CT), len(kids),
+            uia._s(el, uia.P_NAME)[:50], uia._val(el, uia.P_VALUE_OK),
+            uia._val(el, uia.P_READONLY), uia._s(el, uia.P_VALUE)[:30]))
+        stack.extend((k, d + 1) for k in reversed(kids))
+    return out
 
 
 def page_texts(hwnd):
@@ -196,7 +215,8 @@ def main(args):
             try:
                 winsys.bring_front(hwnd)
                 # Phrase entière ; sinon son début (le gras la coupe en morceaux).
-                el = find_question(hwnd, q["q"], timeout=4) or find_question(hwnd, q["q"][:25])
+                el = (find_question(hwnd, q["q"], timeout=4)
+                      or find_question(hwnd, q["q"][:18], timeout=3, prefix=True))
                 if el is None:
                     r["err"] = "question introuvable"
                     rep["results"].append(r)
@@ -224,6 +244,11 @@ def main(args):
             rep["results"].append(r)
             time.sleep(0.4)
         time.sleep(1.2)
+        if "moodle" in page.lower():
+            try:
+                rep["tree"] = dump_tree(hwnd)
+            except Exception:
+                rep["tree"] = [traceback.format_exc()]
         texts = page_texts(hwnd)
         rep["score"] = next((t for t in texts if re.fullmatch(r"\d+ / \d+", t.strip())), None)
         rep["statuses"] = [t for t in texts if t.startswith(("✓", "✗", "pas répondu"))]
