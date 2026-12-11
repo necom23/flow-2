@@ -13,7 +13,7 @@ Ajoute la touche `=` en même temps pour que Claude lise toute la page.
 
 ## Il te faut
 
-- Un Mac Apple Silicon (M1 ou plus récent).
+- Un Mac, Apple Silicon (M1…) ou Intel (même un MacBook Pro de 2017 sous macOS Ventura).
 - Ta propre clé API Anthropic : [console.anthropic.com](https://console.anthropic.com/settings/keys) → ajoute un peu de crédit (Billing) → API Keys → Create Key. Les questions sont facturées sur ton compte (quelques centimes par question).
 
 ## Installer
