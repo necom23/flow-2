@@ -450,6 +450,8 @@ def find_target(nodes, idx, selection):
         if n["kind"] in ("option", "press"):
             if n["kind"] == "press" and _NAV_BUTTON.match(_norm(n["label"])):
                 break
+            if n["kind"] == "press" and _META_RE.match(_norm(n["label"])):
+                continue              # « Veuillez choisir une réponse. » (Aside, 11/12)
             if opts and n["type"] != opts[0]["type"]:
                 break
             if not n["label"] and nxt and nxt["kind"] == "text":
