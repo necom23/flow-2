@@ -21,11 +21,11 @@ for path in [a for a in args if a != "--check"]:
             r.get("k"), r.get("mode"), r.get("typed"), r.get("secs"), r.get("exp"),
             (r.get("answer") or "")[:40], r.get("err") or r.get("note") or ""))
     for f in rep.get("in_field", []):
-        print("   souris dans une case :", "ok " if f.get("ok") else "RATÉ", f.get("seen") or f.get("err", "")[-300:])
+        print("   viser", f.get("quoi", ""), ":", "ok " if f.get("ok") else "RATÉ", f.get("seen") or f.get("err", "")[-300:])
         if not f.get("ok"):
             bad = True
     if "in_field" in rep and not rep["in_field"]:
-        print("   souris dans une case : aucune case trouvée")
+        print("   viser : aucune question trouvée")
         bad = True
     for s in rep.get("statuses", []):
         print("   page:", s)

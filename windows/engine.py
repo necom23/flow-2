@@ -12,6 +12,7 @@ réponse de Claude en `answer_fn` (les tests en donnent une fausse).
 
 import os
 import re
+import threading
 import time
 
 import uia
@@ -74,6 +75,8 @@ class Engine:
         self.answer_fn = answer_fn
         self.config = config               # dict : ask_page_context…
         self.own_pid = os.getpid()
+        self._inflight = set()             # questions en cours (appuis répétés)
+        self._inflight_lock = threading.Lock()
 
     # --------------------------------------------------------- raccourci
     def on_shortcut(self):
@@ -84,19 +87,27 @@ class Engine:
 
     def handle_at(self, x, y):
         try:
-            hover, pid = uia.hover_question(x, y, self.own_pid)
+            hover, pid, info = uia.hover_question(x, y, self.own_pid)
         except Exception as e:
             LOG("hover:", e)
-            hover, pid = "", 0
+            hover, pid, info = "", 0, {}
         if hover and pid and pid != self.own_pid:
             LOG("analyse: question sous la souris |", repr(hover[:70]))
             hwnd = winsys.window_at(x, y)
-            return self.run(hover, pid, hwnd, (x, y), hover=True)
+            return self.run(hover, pid, hwnd, (x, y), hover=True, point=(x, y))
         saved = winsys.clip_get()
         sel = winsys.copy_selection(timeout=0.6)
         time.sleep(0.05)
         if saved is not None:
             winsys.clip_set(saved)           # on rend le presse-papier d'origine
+        hpid = info.get("pid") or 0
+        if not sel.strip() and hpid and hpid != self.own_pid:
+            # Souris à côté du texte (case, marge, réponse) : la question la
+            # plus proche, trouvée dans la page.
+            LOG("analyse: rien de lisible sous la souris (", info.get("status"),
+                ") → question la plus proche")
+            hwnd = winsys.window_at(x, y)
+            return self.run("", hpid, hwnd, (x, y), hover=True, point=(x, y))
         if not sel.strip():
             LOG("analyse: rien sous la souris ni sélectionné")
             self.ui.notify("Flow 2.0", "Mets la souris sur la question (ou sélectionne "
@@ -113,13 +124,13 @@ class Engine:
         time.sleep(0.15)
         return winsys.window_pid(winsys.foreground()) == pid
 
-    def run(self, text, pid, hwnd, pos, hover=False):
+    def run(self, text, pid, hwnd, pos, hover=False, point=None):
         app_name = winsys.process_name(pid) or "inconnue"
         role = None if hover else uia.focused_field(pid)
         fill = role is not None
         scan = {}
         try:
-            scan = uia.page_scan(hwnd, text) or {}
+            scan = uia.page_scan(hwnd, text, point) or {}
         except Exception as e:
             LOG("page_scan:", e)
         target = None if fill else scan.get("target")
@@ -135,6 +146,28 @@ class Engine:
                 else "select" if kind == "select" else "explain")
         if mode in ("field", "choice", "select") and scan.get("question"):
             text = scan["question"]
+        if not text.strip():
+            LOG("analyse: aucune question trouvée près de la souris")
+            self.ui.notify("Flow 2.0", "Je ne trouve pas de question ici : mets la souris "
+                                       "sur la question ou ses réponses, puis réappuie.")
+            return {"mode": None}
+        # Appuis répétés : une seule analyse à la fois par question, sinon la
+        # réponse serait écrite deux fois.
+        key = (pid, " ".join(text.lower().split())[:160])
+        with self._inflight_lock:
+            if key in self._inflight:
+                LOG("analyse: déjà en cours pour cette question → appui ignoré")
+                return {"mode": None, "note": "déjà en cours"}
+            self._inflight.add(key)
+        try:
+            return self._answer(text, pid, hwnd, pos, app_name, scan, target, kind, field,
+                                options, multi, mode, role)
+        finally:
+            with self._inflight_lock:
+                self._inflight.discard(key)
+
+    def _answer(self, text, pid, hwnd, pos, app_name, scan, target, kind, field,
+                options, multi, mode, role):
         single = role == "single" or (field or {}).get("role") == "single"
         LOG("analyse:", len(text), "car. | app", app_name, "| mode", mode)
         if mode == "explain":
@@ -188,14 +221,18 @@ class Engine:
             else:
                 note = "Choisis « %s » dans le menu" % answer
         elif not err and mode == "field":
+            now_val = uia._live_value(field)
+            if isinstance(now_val, str):
+                field["value"] = now_val       # relu juste avant d'écrire
             mine = PLACEHOLDER in (field["value"] or "")
             if (field["value"] or "").strip() and not mine:
                 note = "Case déjà remplie : je n'y touche pas"
             elif not self._ensure_front(pid, hwnd):
                 note = "Tu as changé de fenêtre : rien n'a été rempli"
             else:
-                uia.fill_field(field, answer, replace=mine)
-                typed = True
+                typed = uia.fill_field(field, answer, replace=mine)
+                if not typed:
+                    note = "Je n'ai pas réussi à écrire dans la case"
         elif not err and mode == "fill":
             if self._ensure_front(pid, hwnd):
                 winsys.paste_text(answer)      # remplace la sélection

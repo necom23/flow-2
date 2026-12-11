@@ -260,8 +260,9 @@ def _merge_runs(nodes):
                     and not a.rstrip().endswith((".", "?", "!", ":")):
                 prev["text"] = a + b
                 prev["runs"].append(b)
+                prev["els"].append(n.get("el"))
                 continue
-            n = dict(n, runs=[b])
+            n = dict(n, runs=[b], els=[n.get("el")])
         out.append(n)
     return out
 
@@ -356,7 +357,7 @@ def walk(root, max_nodes=20000, budget=5.0):
         if ct == T_TEXT:
             t = name or value
             if t.strip():
-                nodes.append({"kind": "text", "text": t})
+                nodes.append({"kind": "text", "text": t, "el": el})
             continue
         if ct in (T_EDIT, T_SPINNER):
             if not _is_search(el):
@@ -395,7 +396,7 @@ def walk(root, max_nodes=20000, budget=5.0):
         if ct in (T_GROUP, T_CUSTOM) and 2 <= len(kids) <= 40:
             para = _inline_para(el, kids)
             if para:
-                nodes.append({"kind": "text", "text": para})
+                nodes.append({"kind": "text", "text": para, "el": el})
                 continue
         _hint_unnamed(el, kids, hints)
         if ct == T_LIST and 2 <= len(kids) <= 40:
@@ -443,6 +444,9 @@ def find_target(nodes, idx, selection):
     for j in range(idx + 1, min(len(nodes), idx + 80)):
         n = nodes[j]
         nxt = nodes[j + 1] if j + 1 < len(nodes) else None
+        if n["kind"] == "select" and _LANG_RE.search(
+                _norm(n.get("label", "") + " " + str(n.get("value") or ""))):
+            continue                      # menu de langue / notifications (Moodle)
         if n["kind"] in ("option", "press"):
             if n["kind"] == "press" and _NAV_BUTTON.match(_norm(n["label"])):
                 break
@@ -489,6 +493,123 @@ def find_target(nodes, idx, selection):
 
 PAGE_MAX = 250000
 
+# Menus du haut de page (langue, notifications, compte…) : jamais une réponse.
+_LANG_RE = re.compile(r"\b(langue|language|idioma|sprache|lingua|notifications?|messag\w*|"
+                      r"menu|utilisateur|user|compte|account|profil\w*|recherche|search|"
+                      r"navigation|tiroir|drawer|paramètres|settings)\b|‎\(\w\w\)‎|\((fr|en)\)")
+# Lignes d'un bloc de question qui ne sont pas la question (Moodle, Forms…).
+_META_RE = re.compile(r"(passer au contenu|aller au contenu|skip to|question \d+$|question$|"
+                      r"noté sur|pas encore répondu|non répondu|texte de la question|"
+                      r"marquer la question|veuillez choisir|choisissez une|sélectionnez une|"
+                      r"select one|choose one|réponse ?:?$|votre réponse$|your answer$|"
+                      r"obligatoire$|required$|\*$)")
+
+
+def _node_rect(n):
+    """(gauche, haut, droite, bas) d'un nœud (union de ses morceaux), ou None."""
+    rs = [r for r in (_rect(e) for e in (n.get("els") or [n.get("el")]) if e is not None)
+          if r and r[2] > r[0] and r[3] > r[1]]
+    if not rs:
+        return None
+    return (min(r[0] for r in rs), min(r[1] for r in rs),
+            max(r[2] for r in rs), max(r[3] for r in rs))
+
+
+def _is_label_of_option(nodes, i):
+    t = _norm(nodes[i].get("text") or "")
+    if not t:
+        return False
+    for j in (i - 2, i - 1, i + 1, i + 2):
+        if 0 <= j < len(nodes) and nodes[j]["kind"] == "option" and nodes[j].get("label") \
+                and _is_opt_text(t, nodes[j]["label"]):
+            return True
+    return False
+
+
+def _q_like(nodes, i):
+    n = nodes[i]
+    if n["kind"] != "text":
+        return False
+    t = _norm(n["text"])
+    return len(t) >= 6 and not _META_RE.match(t) and not _is_label_of_option(nodes, i)
+
+
+def _target_nodes(target):
+    if not target:
+        return []
+    if target.get("kind") == "choice":
+        return list(target["options"])
+    return [target]
+
+
+def _question_blocks(nodes):
+    """Les questions de la page qui ont de quoi répondre (comme sur Mac)."""
+    blocks, order = {}, []
+    for i in range(len(nodes)):
+        if not _q_like(nodes, i):
+            continue
+        parts = _target_nodes(find_target(nodes, i, nodes[i]["text"]))
+        if not parts:
+            continue
+        key = id(parts[0])
+        if key not in blocks:
+            blocks[key] = {"first": i, "last": i, "parts": parts}
+            order.append(key)
+        else:
+            blocks[key]["last"] = i
+    return [blocks[k] for k in order]
+
+
+def _block_of(nodes, blocks, idx, selection):
+    t = _norm(nodes[idx].get("text") or "")
+    want = nodes[idx] if nodes[idx]["kind"] in ("option", "field", "select") else None
+    for j in (idx - 1, idx + 1, idx - 2, idx + 2) if want is None else ():
+        if 0 <= j < len(nodes) and nodes[j]["kind"] == "option" and nodes[j].get("label") \
+                and _is_opt_text(t, nodes[j]["label"]):
+            want = nodes[j]
+            break
+    if want is None:
+        parts = _target_nodes(find_target(nodes, idx, selection))
+        want = parts[0] if parts else None
+    if want is None:
+        return None
+    return next((b for b in blocks if any(p is want for p in b["parts"])), None)
+
+
+def _hit(nodes, point):
+    """Le plus petit nœud (texte, réponse, case) qui contient la souris."""
+    px, py = point
+    best, area = None, None
+    for i, n in enumerate(nodes):
+        if n["kind"] not in ("text", "option", "field", "select", "press"):
+            continue
+        r = _node_rect(n)
+        if r and r[0] <= px <= r[2] and r[1] <= py <= r[3]:
+            a = (r[2] - r[0]) * (r[3] - r[1])
+            if area is None or a < area:
+                best, area = i, a
+    return best
+
+
+def _question_at_point(blocks, nodes, point):
+    px, py = point
+    best, best_d = None, None
+    for b in blocks:
+        f = _node_rect(nodes[b["first"]])
+        bottoms = [r[3] for r in (_node_rect(p) for p in b["parts"]) if r]
+        if not f or not bottoms:
+            continue
+        top, bottom = f[1], max(bottoms + [f[3]])
+        if top - 25 <= py <= bottom + 25:
+            d = -1.0 / max(1.0, bottom - top)
+        else:
+            d = (top - py) if py < top else (py - bottom)
+            if d > 60:
+                continue
+        if best_d is None or d < best_d:
+            best, best_d = b, d
+    return best
+
 
 def _find_document(root):
     u = U()
@@ -507,7 +628,7 @@ def _snapshot(el):
         return None
 
 
-def page_scan(hwnd, selection):
+def page_scan(hwnd, selection, point=None):
     """Lit la fenêtre `hwnd` autour de la sélection.
     → {"title", "context", "target", "question"} (comme sur Mac), ou None."""
     u = U()
@@ -556,6 +677,38 @@ def page_scan(hwnd, selection):
         if idx is not None:
             break
 
+    no_target = False
+    if point is not None:
+        # Souris (pas une sélection) : ce qui est visé est rattaché à SA question
+        # (réponse, consigne, titre, case…), sinon la question la plus proche.
+        blocks = _question_blocks(nodes)
+        for _ in range(8):
+            if blocks or doc is None:
+                break
+            time.sleep(0.3)               # Chrome / Edge remplissent la page petit à petit
+            snap = _snapshot(doc)
+            nodes = walk(snap) if snap is not None else nodes
+            blocks = _question_blocks(nodes)
+        text_idx, idx = idx, _hit(nodes, point)
+        if idx is not None and nodes[idx]["kind"] == "text":
+            selection = nodes[idx]["text"]
+        b = _block_of(nodes, blocks, idx, selection) if idx is not None else None
+        if b is None:
+            b = _question_at_point(blocks, nodes, point)
+            if b is not None:
+                LOG("analyse: question la plus proche de la souris")
+        if b is None and text_idx is not None:
+            idx = text_idx
+            b = _block_of(nodes, blocks, idx, selection)
+        if b is not None:
+            if b["last"] != idx:
+                LOG("analyse: rattaché à la question", repr(nodes[b["last"]]["text"][:50]))
+            idx, selection = b["last"], nodes[b["last"]]["text"]
+        elif idx is not None:
+            if nodes[idx]["kind"] != "text":
+                idx = text_idx
+            no_target = True              # ex. menu du haut de page : rien à remplir
+
     texts, last = [], None
     for i, n in enumerate(nodes):
         if n["kind"] == "text":
@@ -583,7 +736,7 @@ def page_scan(hwnd, selection):
             context = (context[:head] + "\n[…]\n"
                        + context[max(head, pos - half):pos + half])
 
-    target = find_target(nodes, idx, selection) if idx is not None else None
+    target = find_target(nodes, idx, selection) if idx is not None and not no_target else None
     LOG("analyse: page", len(nodes), "éléments,", len(context), "car. | sélection trouvée",
         idx is not None, "| cible", target and (
             target["kind"], target.get("label") or
@@ -607,66 +760,6 @@ def _parent(el):
         return None
 
 
-def _field_and_page(el):
-    """Souris dans une case de la page : (case, page) ; sinon (None, None).
-    La case est un champ, ou la petite page intégrée d'un éditeur (TinyMCE) ;
-    la page est le document le plus haut (celui du navigateur)."""
-    u = U()
-    field, page, cur = None, None, el
-    for _ in range(30):
-        snap = _snapshot(cur)
-        if snap is None:
-            break
-        ct = _val(snap, P_CT)
-        if ct == T_WINDOW:
-            break
-        if field is None and ct in (T_EDIT, T_SPINNER) and not _is_search(snap):
-            field = cur
-        if ct == T_DOCUMENT:
-            if _s(snap, P_FRAMEWORK, cached=False) not in BROWSER_FRAMEWORKS:
-                return None, None          # Word, Bloc-notes
-            if page is not None and field is None and (_rich_editable(page) or _editor_frame(page)):
-                field = page_el
-            page, page_el = snap, cur
-        nxt = _parent(cur)
-        if nxt is None:
-            break
-        cur = nxt
-    if field is None or page is None:
-        return None, None
-    try:
-        if u.CompareElements(field, page_el):
-            return None, None              # la page elle-même
-    except Exception:
-        pass
-    return field, page
-
-
-def _question_before_field(field, page):
-    """Souris DANS la case de réponse (11/12 : Thomas, essais Moodle) : la
-    question est le dernier vrai texte avant cette case dans la page."""
-    u = U()
-    nodes = walk(page)
-    at = None
-    for i, n in enumerate(nodes):
-        if n["kind"] == "field":
-            try:
-                if u.CompareElements(n["el"], field):
-                    at = i
-                    break
-            except Exception:
-                pass
-    if at is None:
-        return ""
-    for n in reversed(nodes[max(0, at - 40):at]):
-        if n["kind"] in ("field", "option", "select"):
-            break                          # case précédente : autre question
-        t = (n.get("text") or "").strip() if n["kind"] == "text" else ""
-        if len(t) >= 15 and not re.match(r"(?i)(question \d|noté sur|pas encore|texte de la question)", t):
-            return t[:600]
-    return ""
-
-
 def _hover_read(x, y):
     """→ (texte, pid, statut) ; statut = ok / field / big / empty."""
     u = U()
@@ -684,14 +777,6 @@ def _hover_read(x, y):
     if snap is None:
         return "", pid, "empty"
     ct = _val(snap, P_CT)
-    if ct != T_TEXT:
-        field, page = _field_and_page(el)
-        if field is not None:
-            q = _question_before_field(field, page)
-            if q:
-                LOG("analyse: souris dans la case de réponse → question juste au-dessus")
-                return q, pid, "ok"
-            return "", pid, "field"
     if ct in (T_EDIT, T_SPINNER):
         return "", pid, "field"
     r = _rect(snap)
@@ -741,9 +826,10 @@ def hover_question(x, y, own_pid=0):
         while status == "empty" and time.time() < deadline:
             time.sleep(0.25)
             text, pid, status = _hover_read(x, y)
+    info = {"point": (x, y), "pid": pid, "status": status}
     if status != "ok":
-        return "", 0
-    return text, pid
+        return "", 0, info
+    return text, pid, info
 
 
 # ------------------------------------------------------- champ actif
@@ -871,6 +957,9 @@ def press(el, want_checked=None):
         try:
             el.SetFocus()
             time.sleep(0.15)
+            if not el.CurrentHasKeyboardFocus:
+                # Espace sans focus ferait défiler la page vers le bas (11/12).
+                raise RuntimeError("pas de focus")
             winsys.key_combo(0x20)                 # Espace
             time.sleep(0.2)
             if ok():
@@ -908,17 +997,45 @@ def _focus(el):
         return _click_center(el)
 
 
+def _live_value(field):
+    el = field["el"]
+    try:
+        if field.get("role") == "rich":
+            return _text_of(el.BuildUpdatedCache(_cache_request()), 60)
+        return _s(el, P_VALUE, cached=False)
+    except Exception:
+        return None
+
+
 def fill_field(field, text, replace=False):
-    """Met le focus dans la case puis y colle la réponse."""
+    """Met le focus dans la case puis y colle la réponse. Vrai = texte arrivé.
+    11/12 (« il faut appuyer plusieurs fois ») : si rien n'est arrivé dans la
+    case, vrai clic dedans et on recolle, une fois."""
+    before = _live_value(field)
     if field.get("role") == "rich":
         _click_center(field["el"])        # le curseur dans le texte de l'éditeur
         time.sleep(0.2)
     else:
         _focus(field["el"])
-    if replace and field.get("value"):
-        winsys.key_combo(winsys.VK_CONTROL, ord("A"))
-        time.sleep(0.1)
-    winsys.paste_text(text)
+    for essai in (1, 2):
+        if replace and field.get("value"):
+            winsys.key_combo(winsys.VK_CONTROL, ord("A"))
+            time.sleep(0.1)
+        winsys.paste_text(text)
+        if before is None:
+            return True                   # valeur illisible : on ne peut pas vérifier
+        end = time.time() + 1.6
+        while time.time() < end:
+            time.sleep(0.15)
+            now = _live_value(field)
+            if now is None or now != before:
+                return True
+        if essai == 1:
+            LOG("écriture: rien n'est arrivé dans la case → clic dedans, je recolle")
+            _click_center(field["el"])
+            time.sleep(0.25)
+    LOG("écriture: échec, la case est restée vide")
+    return False
 
 
 def select_pick(node, answer):

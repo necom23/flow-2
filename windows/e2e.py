@@ -247,7 +247,7 @@ def main(args):
                 # Vérifie ce qui est VRAIMENT sous la souris (Chrome annonce
                 # parfois la position avant d'avoir fini de défiler).
                 for _ in range(4):
-                    seen, _p = uia.hover_question(x, y)
+                    seen, _p, _i = uia.hover_question(x, y)
                     if seen and norm(seen)[:15] in norm(q["q"]):
                         break
                     log("Q%d sous la souris : %r, je revise" % (q["k"], (seen or "")[:40]))
@@ -274,27 +274,50 @@ def main(args):
             time.sleep(0.4)
         time.sleep(1.2)
         if "moodle" in page.lower():
-            # Souris posée DANS chaque case (éditeur, réponse courte) : Flow doit
-            # lire la question juste au-dessus, pas le haut de la page.
+            # Viser large : souris à côté de la question, sur une réponse, à
+            # droite des réponses, dans la case. Flow doit retrouver la question.
             rep["in_field"] = []
             try:
                 u = uia.U()
                 doc = uia._find_document(u.ElementFromHandle(hwnd))
-                fields = [n["el"] for n in uia.walk(uia._snapshot(doc)) if n["kind"] == "field"]
-                questions = [norm(q["q"]) for q in qs]
-                for f in fields:
+                nodes = uia.walk(uia._snapshot(doc))
+                blocks = uia._question_blocks(nodes)
+                log("viser: %d questions" % len(blocks))
+                for bl in blocks:
+                    exp = nodes[bl["last"]]["text"].strip()
                     winsys.set_cursor(12, 300)
                     winsys.click_at(12, 300)
-                    uia.scroll_into_view(f)
-                    time.sleep(1.2)
-                    rc = uia.element_rect(f)
-                    x, y = (rc[0] + rc[2]) // 2, rc[1] + min(25, (rc[3] - rc[1]) // 2)
-                    winsys.set_cursor(x, y)
-                    time.sleep(0.4)
-                    seen, _p = uia.hover_question(x, y)
-                    ok = bool(seen) and any(norm(seen)[:25] in qq for qq in questions)
-                    rep["in_field"].append({"pos": [x, y], "seen": (seen or "")[:80], "ok": ok})
-                    log("souris dans la case", (x, y), "→", repr((seen or "")[:60]), "ok" if ok else "RATÉ")
+                    first_part = bl["parts"][0]["el"]
+                    uia.scroll_into_view(first_part)
+                    time.sleep(1.5)
+                    nodes = uia.walk(uia._snapshot(doc))        # positions à jour
+                    bl = next((x for x in uia._question_blocks(nodes)
+                               if nodes[x["last"]]["text"].strip() == exp), None)
+                    if bl is None:
+                        rep["in_field"].append({"seen": "bloc perdu: " + exp[:40], "ok": False})
+                        continue
+                    f = uia._node_rect(nodes[bl["last"]])
+                    probes = []
+                    if f:
+                        probes.append(("à droite de la question", f[2] + 120, (f[1] + f[3]) // 2))
+                    for prt in bl["parts"][:1]:
+                        r = uia._node_rect(prt)
+                        if not r:
+                            continue
+                        if prt["kind"] == "field":
+                            probes.append(("dans la case", (r[0] + r[2]) // 2, r[1] + min(25, (r[3] - r[1]) // 2)))
+                        else:
+                            probes.append(("sur la réponse", r[0] + 4, (r[1] + r[3]) // 2))
+                            probes.append(("à droite des réponses", r[0] + 600, (r[1] + r[3]) // 2))
+                    for quoi, x, y in probes:
+                        winsys.set_cursor(x, y)
+                        time.sleep(0.3)
+                        seen, _p, info = uia.hover_question(x, y)
+                        sc = uia.page_scan(hwnd, seen or "", (x, y)) or {}
+                        q = (sc.get("question") or "").strip()
+                        ok = q[:30] == exp[:30] and sc.get("target") is not None
+                        rep["in_field"].append({"quoi": quoi, "pos": [x, y], "seen": q[:80], "ok": ok})
+                        log("viser", quoi, (x, y), "→", repr(q[:60]), "ok" if ok else "RATÉ (attendu %r)" % exp[:40])
             except Exception:
                 rep["in_field"].append({"err": traceback.format_exc(), "ok": False})
             try:
