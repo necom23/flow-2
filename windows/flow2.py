@@ -52,7 +52,10 @@ def script_remplacement(neuf, exe, cmd, relancer=True):
     """Écrit le .cmd qui attend que Flow 2.0 soit fermé, met le nouvel .exe à
     la place de l'ancien et le relance. Si l'ancien reste bloqué (dossier
     protégé), il lance le nouveau là où il a été téléchargé."""
-    neuf, exe = _court(neuf), _court(exe)     # « Léa » : cmd lit mal les accents
+    # « Léa » : cmd lit mal les accents → dossiers en chemin court (8.3). Le
+    # NOM de l'appli reste entier, sinon elle serait renommée « FLOW20~1.EXE ».
+    neuf = _court(neuf)
+    exe = os.path.join(_court(os.path.dirname(exe)), os.path.basename(exe))
     lignes = [
         "@echo off",
         "chcp 65001 >nul",
@@ -927,7 +930,9 @@ def update_test(out):
             f.write("NEUF")
         lancer_cmd(script_remplacement(neuf, cible, os.path.join(d, "maj.cmd"), relancer=False),
                    attendre=True)
-        rep["remplace"] = open(cible).read() == "NEUF" and not os.path.exists(neuf)
+        rep["fichiers"] = sorted(os.listdir(d))
+        rep["remplace"] = (os.path.exists(cible) and open(cible).read() == "NEUF"
+                           and not os.path.exists(neuf))
         a = flow_acces.Acces(d, "windows", "0.0.1", log)
         rep["derniere"] = a.chercher_maj()
         exe = telecharger_exe(os.path.join(d, "dl.exe"))
