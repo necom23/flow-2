@@ -31,6 +31,13 @@ jobs:
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "selftest bloqué" }
           Get-Content selftest.json
           if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Lancement de l'appli comme un double-clic
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--startup-test', "$PWD\startup.json" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "lancement bloqué" }
+          Get-Content startup.json
+          if ($p.ExitCode -ne 0) { exit 1 }
       - name: QCM de test dans Chrome
         shell: pwsh
         run: |
@@ -43,6 +50,18 @@ jobs:
           $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--e2e','edge',"$PWD\test.html","$PWD\e2e-edge.json" -PassThru
           if (-not $p.WaitForExit(900000)) { $p.Kill() }
           python windows/report.py e2e-edge.json
+      - name: Copie Moodle (gras, éditeur de texte) dans Chrome
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--e2e','chrome',"$PWD\moodle.html","$PWD\e2e-moodle-chrome.json" -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill() }
+          python windows/report.py e2e-moodle-chrome.json
+      - name: Copie Moodle dans Edge
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--e2e','edge',"$PWD\moodle.html","$PWD\e2e-moodle-edge.json" -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill() }
+          python windows/report.py e2e-moodle-edge.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -50,7 +69,8 @@ jobs:
           path: |
             windows/dist/Flow-2.0.exe
             selftest.json
+            startup.json
             e2e-*.json
             e2e-*.png
       - name: Verdict (toutes les questions réussies)
-        run: python windows/report.py --check e2e-chrome.json e2e-edge.json
+        run: python windows/report.py --check e2e-chrome.json e2e-edge.json e2e-moodle-chrome.json e2e-moodle-edge.json

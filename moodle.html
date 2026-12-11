@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz Moodle (copie fidèle) — Flow 2.0</title>
+<!-- Copie fidèle d'un test Moodle 4 : QCM « a. b. c. d. » avec un mot en gras
+     dans la question, et questions à rédiger dans l'éditeur TinyMCE (barre
+     Modifier / Afficher / Insérer…, texte dans un cadre intégré). -->
+<script src="https://cdn.jsdelivr.net/npm/tinymce@7/tinymce.min.js" referrerpolicy="origin"></script>
+<style>
+  body { margin:0; background:#f8f9fa; font:15px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; color:#1d2125; }
+  #page { max-width:860px; margin:0 auto; padding:24px 16px 80px; }
+  .que { display:flex; gap:14px; margin:0 0 22px; }
+  .info { width:110px; flex:none; background:#f8f9fa; border:1px solid #dee2e6; border-radius:6px; padding:8px; font-size:13px; }
+  .info h3 { font-size:14px; margin:0 0 4px; }
+  .content { flex:1; }
+  .formulation { background:#e7f3f5; border-radius:8px; padding:18px 20px; }
+  .accesshide, .sr-only { position:absolute; left:-10000px; }
+  .qtext { margin-bottom:16px; }
+  .answer > div { display:flex; align-items:flex-start; gap:8px; padding:4px 0; }
+  .answernumber { min-width:20px; }
+  fieldset { border:0; padding:0; margin:0; }
+  .answer input[type=text] { width:320px; padding:6px 8px; border:1px solid #8f959e; border-radius:4px; }
+  #score { position:fixed; top:8px; right:12px; background:#fff; border:1px solid #ccc; border-radius:8px; padding:6px 10px; font-weight:600; }
+</style>
+</head>
+<body>
+<div id="score">—</div>
+<div id="page">
+<h2>Quiz : International marketing</h2>
+
+<div class="que multichoice" id="question-1" data-k="1" data-exp="Global insight" data-attendu="d">
+  <div class="info"><h3 class="no">Question <span class="qno">1</span></h3><div class="state">Pas encore répondu</div><div class="grade">Noté sur 1,00</div></div>
+  <div class="content"><div class="formulation clearfix">
+    <h4 class="accesshide">Texte de la question</h4>
+    <div class="qtext"><p>According to the "Levels of a product" discussed in global marketing, which of the following is <strong>not</strong> explicitly identified as one of these levels?</p></div>
+    <fieldset class="ablock">
+      <legend class="prompt sr-only">Veuillez choisir une réponse.</legend>
+      <div class="answer">
+        <div class="r0"><input type="radio" name="q1" value="a" id="q1a" aria-labelledby="q1a_label"><div class="d-flex w-auto" id="q1a_label" data-region="answer-label"><span class="answernumber">a. </span><div class="flex-fill ms-1">Core product benefit</div></div></div>
+        <div class="r1"><input type="radio" name="q1" value="b" id="q1b" aria-labelledby="q1b_label"><div class="d-flex w-auto" id="q1b_label" data-region="answer-label"><span class="answernumber">b. </span><div class="flex-fill ms-1">Support services</div></div></div>
+        <div class="r0"><input type="radio" name="q1" value="c" id="q1c" aria-labelledby="q1c_label"><div class="d-flex w-auto" id="q1c_label" data-region="answer-label"><span class="answernumber">c. </span><div class="flex-fill ms-1">Product attributes</div></div></div>
+        <div class="r1"><input type="radio" name="q1" value="d" id="q1d" aria-labelledby="q1d_label"><div class="d-flex w-auto" id="q1d_label" data-region="answer-label"><span class="answernumber">d. </span><div class="flex-fill ms-1">Global insight</div></div></div>
+      </div>
+    </fieldset>
+  </div></div>
+</div>
+
+<div class="que multichoice" id="question-2" data-k="2" data-exp="Leveraging a great idea" data-attendu="c">
+  <div class="info"><h3 class="no">Question <span class="qno">2</span></h3><div class="state">Pas encore répondu</div><div class="grade">Noté sur 1,00</div></div>
+  <div class="content"><div class="formulation clearfix">
+    <h4 class="accesshide">Texte de la question</h4>
+    <div class="qtext"><p>Which of the following is <strong>a key benefit</strong> of a global brand?</p></div>
+    <fieldset class="ablock">
+      <legend class="prompt sr-only">Veuillez choisir une réponse.</legend>
+      <div class="answer">
+        <div class="r0"><input type="radio" name="q2" value="a" id="q2a" aria-labelledby="q2a_label"><div class="d-flex w-auto" id="q2a_label" data-region="answer-label"><span class="answernumber">a. </span><div class="flex-fill ms-1">Higher local taxes</div></div></div>
+        <div class="r1"><input type="radio" name="q2" value="b" id="q2b" aria-labelledby="q2b_label"><div class="d-flex w-auto" id="q2b_label" data-region="answer-label"><span class="answernumber">b. </span><div class="flex-fill ms-1">Product usage is not the same</div></div></div>
+        <div class="r0"><input type="radio" name="q2" value="c" id="q2c" aria-labelledby="q2c_label"><div class="d-flex w-auto" id="q2c_label" data-region="answer-label"><span class="answernumber">c. </span><div class="flex-fill ms-1">Leveraging a great idea</div></div></div>
+        <div class="r1"><input type="radio" name="q2" value="d" id="q2d" aria-labelledby="q2d_label"><div class="d-flex w-auto" id="q2d_label" data-region="answer-label"><span class="answernumber">d. </span><div class="flex-fill ms-1">More paperwork</div></div></div>
+      </div>
+    </fieldset>
+  </div></div>
+</div>
+
+<div class="que essay" id="question-3" data-k="3" data-exp="*" data-attendu="texte">
+  <div class="info"><h3 class="no">Question <span class="qno">3</span></h3><div class="state">Pas encore répondu</div><div class="grade">Noté sur 5,00</div></div>
+  <div class="content"><div class="formulation clearfix">
+    <h4 class="accesshide">Texte de la question</h4>
+    <div class="qtext"><p>Discuss why a single global price is generally <strong>not feasible</strong> for most products and list at least three specific factors that affect global pricing decisions.</p></div>
+    <div class="ablock"><div class="answer"><textarea id="q3" name="q3" class="editor" rows="8"></textarea></div></div>
+  </div></div>
+</div>
+
+<div class="que essay" id="question-4" data-k="4" data-exp="*" data-attendu="texte">
+  <div class="info"><h3 class="no">Question <span class="qno">4</span></h3><div class="state">Pas encore répondu</div><div class="grade">Noté sur 5,00</div></div>
+  <div class="content"><div class="formulation clearfix">
+    <h4 class="accesshide">Texte de la question</h4>
+    <div class="qtext"><p>Explain how companies can utilize both <strong>standardization</strong> and <strong>adaptation</strong> strategies for their products in international marketing.</p></div>
+    <div class="ablock"><div class="answer"><textarea id="q4" name="q4" class="editor" rows="8"></textarea></div></div>
+  </div></div>
+</div>
+
+<div class="que shortanswer" id="question-5" data-k="5" data-exp="Firm-Specific Advantages" data-attendu="texte">
+  <div class="info"><h3 class="no">Question <span class="qno">5</span></h3><div class="state">Pas encore répondu</div><div class="grade">Noté sur 1,00</div></div>
+  <div class="content"><div class="formulation clearfix">
+    <h4 class="accesshide">Texte de la question</h4>
+    <div class="qtext"><p>What does the acronym <strong>FSA</strong> stand for?</p></div>
+    <div class="ablock"><label for="q5">Réponse :</label> <span class="answer"><input type="text" id="q5" name="q5" size="40"></span></div>
+  </div></div>
+</div>
+</div>
+<script>
+  tinymce.init({
+    selector: "textarea.editor", license_key: "gpl", height: 260, branding: false,
+    promotion: false, menubar: "edit view insert format tools table help",
+    plugins: "lists link table code help wordcount",
+    toolbar: "undo redo | bold italic forecolor backcolor | link unlink | alignleft aligncenter alignright",
+    setup: (ed) => ed.on("input change keyup SetContent", score),
+  });
+  // Note visible + lisible par les tests (window.flowScore).
+  function score() {
+    let ok = 0, n = 0, detail = [];
+    document.querySelectorAll(".que").forEach((q) => {
+      n++;
+      const att = q.dataset.attendu;
+      let bon = false;
+      if (att === "texte") {
+        const id = q.querySelector("textarea, input[type=text]").id;
+        const ed = window.tinymce && tinymce.get(id);
+        const txt = ed ? ed.getContent({ format: "text" }) : document.getElementById(id).value;
+        bon = txt.trim().length >= 3;
+      } else {
+        const c = q.querySelector("input:checked");
+        bon = !!c && c.value === att;
+      }
+      if (bon) ok++;
+      detail.push(bon ? 1 : 0);
+    });
+    window.flowScore = { ok, n, detail };
+    document.getElementById("score").textContent = ok + " / " + n;
+  }
+  document.addEventListener("input", score);
+  document.addEventListener("change", score);
+  setTimeout(score, 1500);
+</script>
+</body>
+</html>

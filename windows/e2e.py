@@ -47,13 +47,21 @@ def norm(s):
 
 
 def parse(path):
+    """Questions de la page : test.html (<p class="qt">) ou la copie Moodle
+    (<div class="qtext"><p>…</p>, avec du gras dans la phrase)."""
     s = open(path, encoding="utf-8").read()
     out = []
-    for m in re.finditer(r'<div class="q[^"]*" data-k="(\d+)" data-exp="([^"]*)">'
-                         r'(.*?)<p class="qt">(.*?)</p>', s, re.S):
-        q = htmlmod.unescape(re.sub(r"<[^>]+>", "", m.group(4))).strip()
+    for m in re.finditer(r'data-k="(\d+)" data-exp="([^"]*)">'
+                         r'(.*?)(?:<p class="qt">|<div class="qtext"><p>)(.*?)</p>', s, re.S):
+        q = htmlmod.unescape(re.sub(r"<[^>]+>", "", m.group(4)))
+        q = " ".join(q.split())
         out.append({"k": int(m.group(1)), "exp": htmlmod.unescape(m.group(2)), "q": q})
     return out
+
+
+def page_title(path):
+    m = re.search(r"<title>(.*?)</title>", open(path, encoding="utf-8").read(), re.S)
+    return htmlmod.unescape(m.group(1)).split("—")[0].strip()[:20] if m else "QCM d"
 
 
 def fake_answer(qs):
@@ -175,7 +183,7 @@ def main(args):
                    "--disable-sync", url]
         log("lance", cmd)
         proc = subprocess.Popen(cmd)
-        hwnd = find_window("QCM d")
+        hwnd = find_window(page_title(page))
         if not hwnd:
             raise RuntimeError("fenêtre du QCM introuvable")
         ctypes.windll.user32.ShowWindow(hwnd, 3)                   # agrandie
@@ -187,7 +195,7 @@ def main(args):
             r = {"k": q["k"], "exp": q["exp"]}
             try:
                 winsys.bring_front(hwnd)
-                el = find_question(hwnd, q["q"])
+                el = find_question(hwnd, q["q"][:25])   # début : le gras coupe la phrase
                 if el is None:
                     r["err"] = "question introuvable"
                     rep["results"].append(r)

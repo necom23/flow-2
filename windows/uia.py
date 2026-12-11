@@ -53,6 +53,10 @@ T_BUTTON, T_CHECKBOX, T_COMBO, T_EDIT = 50000, 50002, 50003, 50004
 T_LINK, T_IMAGE, T_LISTITEM, T_LIST = 50005, 50006, 50007, 50008
 T_RADIO, T_SPINNER, T_TEXT, T_CUSTOM = 50013, 50016, 50020, 50025
 T_GROUP, T_DATAITEM, T_DOCUMENT, T_WINDOW, T_PANE = 50026, 50029, 50030, 50032, 50033
+T_MENU, T_MENUBAR, T_MENUITEM, T_TOOLBAR = 50009, 50010, 50011, 50021
+# Barres d'un éditeur de texte (Gras, Italique, Modifier, Insérer…) : jamais
+# des réponses (11/12 : prises pour un QCM dans Moodle).
+_SKIP = (T_MENU, T_MENUBAR, T_MENUITEM, T_TOOLBAR)
 
 # Motifs (patterns)
 PAT_INVOKE, PAT_VALUE, PAT_EXPAND = 10000, 10002, 10005
@@ -62,7 +66,7 @@ SCOPE_ELEMENT, SCOPE_SUBTREE = 1, 7
 BROWSER_FRAMEWORKS = {"Chrome", "Gecko"}
 
 _PROPS = [P_CT, P_NAME, P_VALUE, P_ENABLED, P_SELECTED, P_TOGGLE, P_INVOKE_OK,
-          P_HELP, P_LOCTYPE, P_RECT, P_READONLY, P_LEGACY_ACTION]
+          P_HELP, P_LOCTYPE, P_RECT, P_READONLY, P_LEGACY_ACTION, P_VALUE_OK]
 
 _tls = threading.local()
 
@@ -196,6 +200,45 @@ def _has_control(el, limit=30):
     return False
 
 
+def _inline_para(el, kids=None):
+    """Texte d'un paragraphe coupé par du gras / un lien (11/12, Moodle :
+    « which of the following is <b>not</b> explicitly… » lu en 3 morceaux →
+    question tronquée et case introuvable). None sinon."""
+    kids = list(_kids(el)) if kids is None else list(kids)
+    if not 2 <= len(kids) <= 40:
+        return None
+    runs, direct = [], 0
+    for k in kids:
+        ct = _val(k, P_CT)
+        if ct == T_TEXT and not _kids(k):
+            direct += 1
+            runs.append(_s(k, P_NAME) or _s(k, P_VALUE))
+            continue
+        if ct not in (T_TEXT, T_GROUP, T_LINK, T_CUSTOM):
+            return None
+        gk = list(_kids(k))
+        if not gk or len(gk) > 6 or any(_val(g, P_CT) != T_TEXT or _kids(g) for g in gk):
+            return None
+        runs.append(" ".join(_s(g, P_NAME) or _s(g, P_VALUE) for g in gk))
+    if not direct:
+        return None
+    out = ""
+    for r in runs:
+        r = " ".join(str(r or "").split())
+        if not r:
+            continue
+        if out and not out.endswith(("(", "'", "’", '"')) and not re.match(r"[,.;:!?)»%]", r):
+            out += " "
+        out += r
+    return out if 8 <= len(out) <= 1500 else None
+
+
+def _rich_editable(el):
+    """Zone de texte d'un éditeur (TinyMCE de Moodle : le texte est dans une
+    page intégrée modifiable), pas un <input>."""
+    return _val(el, P_VALUE_OK) is True and _val(el, P_READONLY) is False
+
+
 def _press_items(kids):
     """Options d'une liste de choix (role=listbox / option). Une liste à puces
     qui contient de vrais boutons radio (quiz WordPress) n'en est pas une :
@@ -267,6 +310,14 @@ def walk(root, max_nodes=20000, budget=5.0):
         if ct in (T_RADIO, T_CHECKBOX) and not name.strip():
             name = hints.pop(id(el), "")
         enabled = _val(el, P_ENABLED) is not False
+        if ct in _SKIP:
+            continue
+        if ct in (T_DOCUMENT, T_GROUP, T_CUSTOM, T_PANE) and el is not root \
+                and _rich_editable(el):
+            nodes.append({"kind": "field", "el": el, "role": "rich", "value": value,
+                          "label": " ".join(x for x in (name, _s(el, P_HELP)) if x),
+                          "enabled": enabled})
+            continue
         if ct == T_TEXT:
             t = name or value
             if t.strip():
@@ -306,6 +357,11 @@ def walk(root, max_nodes=20000, budget=5.0):
                           "label": label.strip(), "checked": False, "enabled": enabled})
             continue
         kids = _kids(el)
+        if ct in (T_GROUP, T_CUSTOM) and 2 <= len(kids) <= 40:
+            para = _inline_para(el, kids)
+            if para:
+                nodes.append({"kind": "text", "text": para})
+                continue
         _hint_unnamed(el, kids, hints)
         if ct == T_LIST and 2 <= len(kids) <= 40:
             items = _press_items(kids)
@@ -383,7 +439,9 @@ def find_target(nodes, idx, selection):
             opts = []
         if opts:
             break
-        ok = (_same_question(n["label"], selection) or passed == 0
+        # « Réponse : », « Votre réponse », compteur de mots (textes courts,
+        # 0,25 chacun) ne séparent pas la question de sa case (11/12, Moodle).
+        ok = (_same_question(n["label"], selection) or passed < 1
               or (not n["label"].strip() and passed <= 1))
         return n if ok and n["enabled"] else None
     opts = [o for o in opts if o["enabled"] and o["label"]]
@@ -530,6 +588,18 @@ def _hover_read(x, y):
     if ct == T_DOCUMENT and _s(snap, P_FRAMEWORK, cached=False) not in BROWSER_FRAMEWORKS:
         return "", pid, "field"           # Word, Bloc-notes : zone de saisie
     text = "" if ct == T_DOCUMENT else _text_of(snap)
+    if ct == T_TEXT:
+        # Morceau d'une phrase coupée par du gras : la phrase entière.
+        up = el
+        for _ in range(2):
+            up = _parent(up)
+            if up is None:
+                break
+            us = _snapshot(up)
+            para = _inline_para(us) if us is not None else None
+            if para and len(para) > len(text):
+                text = para
+                break
     if not text and ct != T_DOCUMENT:
         par = _parent(el)
         try:
@@ -726,7 +796,11 @@ def _focus(el):
 
 def fill_field(field, text, replace=False):
     """Met le focus dans la case puis y colle la réponse."""
-    _focus(field["el"])
+    if field.get("role") == "rich":
+        _click_center(field["el"])        # le curseur dans le texte de l'éditeur
+        time.sleep(0.2)
+    else:
+        _focus(field["el"])
     if replace and field.get("value"):
         winsys.key_combo(winsys.VK_CONTROL, ord("A"))
         time.sleep(0.1)

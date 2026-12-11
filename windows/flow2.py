@@ -590,10 +590,12 @@ class App:
         self.answer_fn = engine.claude_answer_fn(
             load_api_key, lambda: self.config.get("ask_model", "auto"))
         self.engine = engine.Engine(TkUI(self), self.answer_fn, self.config)
+        # 11/12 : self.tray DOIT exister avant register_hotkey (qui le lit),
+        # sinon plantage au lancement (« 'App' object has no attribute 'tray' »).
+        self.tray = None
         self.hk = winsys.HotkeyThread(self._on_hotkey)
         self.hk.start()
         self.hotkey_ok = self.register_hotkey()
-        self.tray = None
         self._start_tray()
         self.root.after(30, self._pump)
         log("démarrage", VERSION, "| raccourci", self.hotkey_text(), "| ok", self.hotkey_ok)
@@ -762,8 +764,38 @@ def selftest(out):
     return 0 if rep["ok"] else 1
 
 
+def startup_test(out):
+    """Lance la VRAIE appli (fenêtre, icône, raccourci) 4 s puis la ferme :
+    ce que fait un double-clic. Le selftest ne passait pas par App()."""
+    rep = {"ok": False}
+
+    def ecrire():
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(rep, f, ensure_ascii=False, indent=1)
+
+    try:
+        import winsys
+        winsys.dpi_aware()
+        app = App()
+
+        def fin():
+            rep.update(ok=True, hotkey_ok=app.hotkey_ok, tray=app.tray is not None,
+                       reglages_ouverts=bool(app.settings.win is not None)
+                       if hasattr(app.settings, "win") else None)
+            ecrire()
+            app.quit()
+        app.root.after(4000, fin)
+        app.run()
+    except Exception:
+        rep["error"] = traceback.format_exc()
+        ecrire()
+    return 0 if rep["ok"] else 1
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["--startup-test"]:
+        sys.exit(startup_test(args[1] if len(args) > 1 else "startup.json"))
     if args[:1] == ["--selftest"]:
         sys.exit(selftest(args[1] if len(args) > 1 else "selftest.json"))
     if args[:1] == ["--e2e"]:
