@@ -225,7 +225,8 @@ class Engine:
             if isinstance(now_val, str):
                 field["value"] = now_val       # relu juste avant d'écrire
             mine = PLACEHOLDER in (field["value"] or "")
-            if (field["value"] or "").strip() and not mine:
+            # 11/12 : l'éditeur Moodle vide contient « \ufeff » (invisible).
+            if uia.visible(field["value"]) and not mine:
                 note = "Case déjà remplie : je n'y touche pas"
             elif not self._ensure_front(pid, hwnd):
                 note = "Tu as changé de fenêtre : rien n'a été rempli"

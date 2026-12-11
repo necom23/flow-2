@@ -495,13 +495,21 @@ def find_target(nodes, idx, selection):
 
 PAGE_MAX = 250000
 
+_INVISIBLES = dict.fromkeys(map(ord, "\ufeff\u200b\u200c\u200d\u2060\u00a0\u00ad"), " ")
+
+
+def visible(text):
+    """Le texte sans les caractères invisibles (éditeurs riches vides)."""
+    return (text or "").translate(_INVISIBLES).strip()
+
 # Menus du haut de page (langue, notifications, compte…) : jamais une réponse.
 _LANG_RE = re.compile(r"\b(langue|language|idioma|sprache|lingua|notifications?|messag\w*|"
                       r"menu|utilisateur|user|compte|account|profil\w*|recherche|search|"
                       r"navigation|tiroir|drawer|paramètres|settings)\b|‎\(\w\w\)‎|\((fr|en)\)")
 # Lignes d'un bloc de question qui ne sont pas la question (Moodle, Forms…).
 _META_RE = re.compile(r"(passer au contenu|aller au contenu|skip to|question \d+$|question$|"
-                      r"noté sur|pas encore répondu|non répondu|texte de la question|"
+                      r"noté sur|pas encore répondu|non répondu|texte de la question|texte de réponse|"
+                      r"zone de texte riche|rich text area|"
                       r"marquer la question|veuillez choisir|choisissez une|sélectionnez une|"
                       r"select one|choose one|réponse ?:?$|votre réponse$|your answer$|"
                       r"obligatoire$|required$|\*$)")
