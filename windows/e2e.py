@@ -115,8 +115,18 @@ def find_window(title_part, timeout=25):
     return None
 
 
-def find_question(hwnd, text):
-    """Élément texte de la page qui contient la question (déjà en cache)."""
+def find_question(hwnd, text, timeout=8):
+    """Élément texte de la page qui contient la question (le navigateur
+    n'expose sa page qu'après la première demande : on réessaie)."""
+    end = time.time() + timeout
+    while True:
+        el = _find_question(hwnd, text)
+        if el is not None or time.time() > end:
+            return el
+        time.sleep(0.5)
+
+
+def _find_question(hwnd, text):
     u = uia.U()
     root = u.ElementFromHandle(hwnd)
     doc = uia._find_document(root) or root

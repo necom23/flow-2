@@ -38,6 +38,7 @@ P_LOCTYPE = _c("UIA_LocalizedControlTypePropertyId", 30004)
 P_NAME = _c("UIA_NamePropertyId", 30005)
 P_ENABLED = _c("UIA_IsEnabledPropertyId", 30010)
 P_HELP = _c("UIA_HelpTextPropertyId", 30013)
+P_OFFSCREEN = _c("UIA_IsOffscreenPropertyId", 30022)
 P_FRAMEWORK = _c("UIA_FrameworkIdPropertyId", 30024)
 P_INVOKE_OK = _c("UIA_IsInvokePatternAvailablePropertyId", 30031)
 P_VALUE_OK = _c("UIA_IsValuePatternAvailablePropertyId", 30043)
@@ -225,8 +226,7 @@ def walk(root, max_nodes=20000, budget=5.0):
             if t.strip():
                 nodes.append({"kind": "text", "text": t})
             continue
-        if ct in (T_EDIT, T_SPINNER) or (ct == T_COMBO and _val(el, P_READONLY) is False
-                                         and not _kids(el)):
+        if ct in (T_EDIT, T_SPINNER):
             if not _is_search(el):
                 nodes.append({"kind": "field", "el": el,
                               "role": "single" if _single_line(el) else "multi",
@@ -590,9 +590,15 @@ def _scroll_into_view(el):
             pass
 
 
+def _offscreen(el):
+    return _val(el, P_OFFSCREEN, cached=False) is True
+
+
 def _click_center(el):
-    _scroll_into_view(el)
+    if _offscreen(el):
+        _scroll_into_view(el)
     r = _rect(el, cached=False)
+    LOG("clic: rectangle", r)
     if not r or r[2] <= r[0] or r[3] <= r[1]:
         return False
     winsys.click_at((r[0] + r[2]) // 2, (r[1] + r[3]) // 2)
@@ -601,8 +607,10 @@ def _click_center(el):
 
 def press(el, want_checked=None):
     """Clique une réponse (bouton radio, case, bouton, option, carte).
-    want_checked : état attendu après coup (vérifié, sinon vrai clic)."""
-    done = False
+    want_checked : état attendu après coup ; s'il n'est pas atteint, on essaie
+    le moyen suivant (comme au clavier : focus + Espace, puis vrai clic)."""
+    def ok():
+        return want_checked is None or _checked(el, cached=False) == want_checked
     for pid, iface, act in (
             (PAT_SELITEM, UIA.IUIAutomationSelectionItemPattern, "Select"),
             (PAT_TOGGLE, UIA.IUIAutomationTogglePattern, "Toggle"),
@@ -613,17 +621,30 @@ def press(el, want_checked=None):
             continue
         try:
             getattr(p, act)()
-            done = True
-            break
         except Exception as e:
             LOG("press", act, "refusé:", e)
-    time.sleep(0.12)
-    if want_checked is not None and _checked(el, cached=False) != want_checked:
-        done = False
-    if not done:
-        LOG("press: vrai clic sur la réponse")
-        done = _click_center(el)
-    return done
+            continue
+        time.sleep(0.15)
+        if ok():
+            return True
+        LOG("press", act, "sans effet")
+        if want_checked is None:
+            return True
+    if want_checked is not None:
+        try:
+            el.SetFocus()
+            time.sleep(0.15)
+            winsys.key_combo(0x20)                 # Espace
+            time.sleep(0.2)
+            if ok():
+                LOG("press: coché par focus + Espace")
+                return True
+        except Exception as e:
+            LOG("press: focus refusé:", e)
+    LOG("press: vrai clic sur la réponse")
+    _click_center(el)
+    time.sleep(0.2)
+    return ok()
 
 
 def choose(target, nums):
@@ -652,7 +673,6 @@ def _focus(el):
 
 def fill_field(field, text, replace=False):
     """Met le focus dans la case puis y colle la réponse."""
-    _scroll_into_view(field["el"])
     _focus(field["el"])
     if replace and field.get("value"):
         winsys.key_combo(winsys.VK_CONTROL, ord("A"))
