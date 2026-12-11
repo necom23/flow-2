@@ -235,14 +235,37 @@ def _press_card(el):
             "checked": False, "enabled": True}
 
 
+_DIAG = {"radio": False}
+
+
+def _hint_unnamed(el, kids, hints):
+    """<li><input type=radio> <span>Rome</span></li> : Chrome laisse le bouton
+    sans nom. Si la ligne ne contient qu'une case sans nom, la case prend le
+    texte de la ligne (son nom, sinon ses textes)."""
+    boxes = [k for k in kids if _val(k, P_CT) in (T_RADIO, T_CHECKBOX)]
+    if len(boxes) != 1 or _s(boxes[0], P_NAME).strip():
+        return
+    label = _s(el, P_NAME).strip() or _text_of(el, 12).strip()
+    if not _DIAG["radio"]:
+        _DIAG["radio"] = True
+        LOG("analyse: case sans nom | ligne", _val(el, P_CT), repr(_s(el, P_NAME))[:40],
+            "| enfants", [(_val(k, P_CT), _s(k, P_NAME)[:20]) for k in kids][:6],
+            "| texte", repr(label)[:40])
+    if label and len(label) <= 120:
+        hints[id(boxes[0])] = label
+
+
 def walk(root, max_nodes=20000, budget=5.0):
     """Textes et champs de la fenêtre (élément mis en cache), dans l'ordre de
     lecture. Même forme de nœuds que _ax_walk sur Mac."""
     nodes, stack, t0 = [], [root], time.time()
+    hints = {}            # radio sans nom → texte de la ligne qui le contient
     while stack and len(nodes) < max_nodes and time.time() - t0 < budget:
         el = stack.pop()
         ct = _val(el, P_CT)
         name, value = _s(el, P_NAME), _s(el, P_VALUE)
+        if ct in (T_RADIO, T_CHECKBOX) and not name.strip():
+            name = hints.pop(id(el), "")
         enabled = _val(el, P_ENABLED) is not False
         if ct == T_TEXT:
             t = name or value
@@ -283,6 +306,7 @@ def walk(root, max_nodes=20000, budget=5.0):
                           "label": label.strip(), "checked": False, "enabled": enabled})
             continue
         kids = _kids(el)
+        _hint_unnamed(el, kids, hints)
         if ct == T_LIST and 2 <= len(kids) <= 40:
             items = _press_items(kids)
             if items:
