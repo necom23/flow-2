@@ -18,7 +18,8 @@ jobs:
       - name: Aucune donnée perso dans le code
         shell: bash
         run: |
-          if grep -rIiE 'sk-ant-api|Noah|noah@|/Users/noah|Mushido|SolaireSkin|Epilae|Atelier Marti' windows; then
+          # Seule exception : l'adresse du serveur des clés d'accès (flow_acces.py).
+          if grep -rIiE 'sk-ant-api|Noah|noah@|/Users/noah|Mushido|SolaireSkin|Epilae|Atelier Marti' windows | grep -v 'flow_acces.py:SERVEUR = "https://go.mushido.fr"$'; then
             echo "données perso : fabrication arrêtée"; exit 1; fi
       - name: Fabriquer l'exe
         shell: pwsh

@@ -49,10 +49,12 @@ def claude_answer_fn(get_key, get_model):
                 parts.append(msg["t"])
                 on_text("".join(parts))
             elif "model" in msg:
+                answer.meta["model"] = msg["model"]
                 LOG("analyse: modèle", msg["model"], "| effort", msg.get("effort"))
             elif "error" in msg:
                 err = msg["error"]
             elif "done" in msg:
+                answer.meta["usage"] = msg.get("usage") or {}
                 LOG("analyse: tokens", msg.get("usage"))
                 if msg.get("truncated"):
                     note = "Réponse coupée (trop longue)"
@@ -62,6 +64,7 @@ def claude_answer_fn(get_key, get_model):
         except Exception as e:
             err = "Erreur : %s" % e
         return "".join(parts).strip(), err, note
+    answer.meta = {}          # modèle et jetons de la dernière question (historique)
     return answer
 
 
@@ -209,4 +212,5 @@ class Engine:
                 winsys.clip_set(answer)
             self.ui.notify(note or "Flow 2.0", err or ("Réponse copiée : " + answer[:120]))
         return {"mode": mode, "answer": answer, "err": err, "note": note, "typed": typed,
-                "options": options, "question": text, "nodes": scan.get("nodes", 0)}
+                "options": options, "question": text, "nodes": scan.get("nodes", 0),
+                "app": app_name, "title": scan.get("title", "")}

@@ -21,6 +21,8 @@ import time
 import traceback
 import webbrowser
 
+import flow_acces
+
 APP_NAME = "Flow 2.0"
 VERSION = "1.2.0"
 TEST_URL = "https://necom23.github.io/flow-2/test.html"
@@ -305,6 +307,26 @@ class Settings:
         ttk.Label(f, text="Claude répond à tes questions, d'un raccourci.",
                   style="Mut.TLabel").pack(anchor="w", pady=(0, 12))
 
+        # 0. Clé d'accès Flow 2.0
+        ttk.Label(f, text="Ta clé d'accès Flow 2.0", style="H.TLabel").pack(anchor="w")
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(6, 2), fill="x")
+        self.acc_var = tk.StringVar(value=app.acces.cle())
+        acc_entry = ttk.Entry(row, textvariable=self.acc_var, width=38)
+        acc_entry.pack(side="left")
+        ttk.Button(row, text="Coller", command=self._paste_acces).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Enregistrer", command=self._save_acces).pack(side="left",
+                                                                           padx=(6, 0))
+        acc_entry.bind("<Return>", lambda e: self._save_acces())
+        ok_acc = bool(app.acces.cle()) and app.acces.etat.get("ok")
+        self.acc_status = ttk.Label(
+            f, text=("✓ Accès actif" + (" : " + app.acces.nom() if app.acces.nom() else ".")
+                     if ok_acc else (app.acces.etat.get("message") or flow_acces.SANS_CLE)),
+            style="Ok.TLabel" if ok_acc else "Err.TLabel", wraplength=440)
+        self.acc_status.pack(anchor="w")
+        ttk.Label(f, text=flow_acces.AVERTISSEMENT, style="Mut.TLabel",
+                  wraplength=440).pack(anchor="w", pady=(2, 14))
+
         # 1. Raccourci
         ttk.Label(f, text="1. Ton raccourci", style="H.TLabel").pack(anchor="w")
         row = ttk.Frame(f)
@@ -450,6 +472,29 @@ class Settings:
         self.combo_lbl.configure(text=app.hotkey_text())
 
     # ---- clé
+    def _paste_acces(self):
+        import winsys
+        t = (winsys.clip_get() or "").strip()
+        if t:
+            self.acc_var.set(t)
+            self._save_acces()
+
+    def _save_acces(self):
+        brut = self.acc_var.get()
+        self.acc_status.configure(text="Je vérifie ta clé…", style="Mut.TLabel")
+
+        def check():
+            ok, msg = self.app.acces.enregistrer(brut)
+            log("clé d'accès:", "acceptée" if ok else "refusée", "|", msg)
+            def show():
+                if self.win:
+                    self.acc_status.configure(text=("✓ " if ok else "") + msg,
+                                              style="Ok.TLabel" if ok else "Err.TLabel")
+                    if ok:
+                        self.acc_var.set(self.app.acces.cle())
+            self.app.call(show)
+        threading.Thread(target=check, daemon=True).start()
+
     def _paste_key(self):
         import winsys
         t = (winsys.clip_get() or "").strip()
@@ -541,9 +586,10 @@ class App:
         self.bubble = Bubble(self.root)
         self.settings = Settings(self)
         self.busy = threading.Lock()
-        self.engine = engine.Engine(
-            TkUI(self), engine.claude_answer_fn(
-                load_api_key, lambda: self.config.get("ask_model", "auto")), self.config)
+        self.acces = flow_acces.Acces(SUPPORT_DIR, "windows", VERSION, log)
+        self.answer_fn = engine.claude_answer_fn(
+            load_api_key, lambda: self.config.get("ask_model", "auto"))
+        self.engine = engine.Engine(TkUI(self), self.answer_fn, self.config)
         self.hk = winsys.HotkeyThread(self._on_hotkey)
         self.hk.start()
         self.hotkey_ok = self.register_hotkey()
@@ -551,9 +597,10 @@ class App:
         self._start_tray()
         self.root.after(30, self._pump)
         log("démarrage", VERSION, "| raccourci", self.hotkey_text(), "| ok", self.hotkey_ok)
-        if not load_api_key() or not self.hotkey_ok:
+        if not self.acces.cle() or not load_api_key() or not self.hotkey_ok:
             self.root.after(400, self.settings.open)
         else:
+            threading.Thread(target=self.acces.verifier, daemon=True).start()
             self.notify(APP_NAME, "Prêt : souris sur une question, puis %s."
                         % self.hotkey_text())
 
@@ -621,17 +668,42 @@ class App:
             return
         try:
             log("raccourci", self.hotkey_text())
+            ok, msg = self.acces.autorise()
+            if not ok:
+                log("accès refusé:", msg)
+                self.notify(APP_NAME, msg)
+                self.call(self.settings.open)
+                return
             if not load_api_key():
                 self.notify(APP_NAME, "Il manque ta clé API Anthropic : colle-la dans la "
                                       "fenêtre de Flow 2.0.")
                 self.call(self.settings.open)
                 return
-            self.engine.on_shortcut()
+            t0 = time.time()
+            self.answer_fn.meta = {}
+            r = self.engine.on_shortcut() or {}
+            if r.get("mode"):
+                self._journal(r, time.time() - t0)
         except Exception:
             log("analyse:", traceback.format_exc())
             self.notify(APP_NAME, "Oups, ça n'a pas marché. Réessaie.")
         finally:
             self.busy.release()
+
+    def _journal(self, r, secs):
+        """Historique (la personne est prévenue dans les réglages)."""
+        meta = self.answer_fn.meta or {}
+        usage = meta.get("usage") or {}
+        q = r.get("question") or ""
+        if r.get("options"):
+            q += "\nChoix : " + " / ".join(r["options"])
+        self.acces.journal(
+            mode=r["mode"], appli=r.get("app", ""), titre=r.get("title", ""),
+            question=q, reponse=r.get("answer") or "", modele=meta.get("model", ""),
+            erreur=r.get("err") or (r.get("note") if not r.get("typed") and
+                                     r["mode"] != "explain" else "") or "",
+            duree_ms=int(secs * 1000),
+            tokens_entree=usage.get("in"), tokens_sortie=usage.get("out"))
 
     def quit(self):
         log("quitter")
@@ -678,6 +750,10 @@ def selftest(out):
         rep["tk"] = r.tk.call("info", "patchlevel")
         r.destroy()
         rep["clip"] = winsys.clip_set("flow-selftest") and winsys.clip_get() == "flow-selftest"
+        import tempfile
+        # Le serveur des clés d'accès répond (une clé bidon doit être refusée).
+        rep["acces"] = flow_acces.Acces(tempfile.mkdtemp(), "windows", VERSION).enregistrer(
+            "flow-AAAAA-AAAAA-AAAAA-AAAAA")
         rep["ok"] = True
     except Exception:
         rep["error"] = traceback.format_exc()
