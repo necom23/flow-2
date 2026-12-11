@@ -24,7 +24,7 @@ import webbrowser
 import flow_acces
 
 APP_NAME = "Flow 2.0"
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 TEST_URL = "https://necom23.github.io/flow-2/test.html"
 KEY_URL = "https://console.anthropic.com/settings/keys"
 SUPPORT_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
@@ -40,6 +40,8 @@ ASK_MODELS = [
     ("claude-haiku-5-5", "Haiku 5.5 — le plus rapide"),
 ]
 HK_ASK = 1
+HK_MEM = 2                                      # Ctrl + Alt + L : mémoriser la page
+MEM_COMBO = (0x2 | 0x1, 0x4C)
 DEFAULTS = {
     "hotkey": {"mods": 0x2 | 0x1, "vk": 0x51},      # Ctrl + Alt + Q
     "ask_model": "auto",
@@ -396,7 +398,13 @@ class Settings:
         self.change_btn.pack(side="left", padx=(10, 0))
         self.hk_status = ttk.Label(f, text="Souris sur une question (QCM, formulaire, "
                                            "quiz…), puis ce raccourci.", style="Mut.TLabel")
-        self.hk_status.pack(anchor="w", pady=(2, 14))
+        self.hk_status.pack(anchor="w", pady=(2, 4))
+        ttk.Label(f, text="Ctrl + Alt + L : mémorise la page sous la souris (ton cours, un "
+                          "document…), un ✅ s'affiche. Pendant 1 h, les questions s'en "
+                          "servent, même sur une autre page. Plusieurs pages possibles ; "
+                          "deux fois de suite sur la même = tout oublier.",
+                  style="Mut.TLabel", wraplength=430, justify="left").pack(
+            anchor="w", pady=(0, 14))
         if not app.hotkey_ok:
             self.hk_status.configure(text="Ce raccourci est déjà pris par une autre appli : "
                                           "clique sur Changer.", style="Err.TLabel")
@@ -662,6 +670,8 @@ class App:
         self.hk = winsys.HotkeyThread(self._on_hotkey)
         self.hk.start()
         self.hotkey_ok = self.register_hotkey()
+        self.mem_ok = self.hk.set(HK_MEM, *MEM_COMBO)
+        self._flash_win = None
         self._maj_en_cours = False
         self._maj_vue = None
         self._start_tray()
@@ -796,6 +806,47 @@ class App:
     def _on_hotkey(self, hid):
         if hid == HK_ASK:
             threading.Thread(target=self._ask, daemon=True).start()
+        elif hid == HK_MEM:
+            threading.Thread(target=self._memorize, daemon=True).start()
+
+    def _memorize(self):
+        log("raccourci Ctrl + Alt + L | mémoriser")
+        try:
+            emoji = self.engine.memorize()
+        except Exception:
+            log("mémoriser:", traceback.format_exc())
+            emoji = "❌"
+        self.call(self.flash, emoji)
+
+    def flash(self, emoji):
+        """Petit emoji près de la souris (ne prend pas le focus)."""
+        import tkinter as tk
+        import winsys
+        try:
+            if self._flash_win is not None:
+                self._flash_win.destroy()
+            x, y = winsys.cursor_pos()
+            w = tk.Toplevel(self.root)
+            w.overrideredirect(True)
+            w.attributes("-topmost", True)
+            w.configure(bg="#010101")
+            try:
+                w.attributes("-transparentcolor", "#010101")
+            except Exception:
+                pass
+            tk.Label(w, text=emoji, font=("Segoe UI Emoji", 26), bg="#010101",
+                     fg="#ffffff").pack()
+            w.geometry("+%d+%d" % (x + 14, y + 14))
+            w.update_idletasks()
+            try:
+                winsys.make_non_activating(int(w.wm_frame(), 16))
+            except Exception:
+                pass
+            self._flash_win = w
+            w.after(1100 if emoji == "✅" else 700,
+                    lambda: (w.destroy(), setattr(self, "_flash_win", None)))
+        except Exception as e:
+            log("flash:", e)
 
     def _ask(self):
         if not self.busy.acquire(blocking=False):
@@ -844,6 +895,7 @@ class App:
         log("quitter")
         try:
             self.hk.clear(HK_ASK)
+            self.hk.clear(HK_MEM)
         except Exception:
             pass
         try:

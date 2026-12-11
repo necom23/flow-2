@@ -20,6 +20,8 @@ import winsys
 
 LOG = print
 PLACEHOLDER = "[à compléter]"
+MEM_TTL = 3600         # contexte mémorisé oublié 1 h après le dernier ajout
+MEM_MAX = 400000       # caractères gardés au plus (les plus anciens sautent)
 
 
 class NullUI:
@@ -77,6 +79,53 @@ class Engine:
         self.own_pid = os.getpid()
         self._inflight = set()             # questions en cours (appuis répétés)
         self._inflight_lock = threading.Lock()
+        self._mem, self._mem_t = [], 0.0   # pages mémorisées (Ctrl + Alt + L)
+
+    # ------------------------------------------------- contexte mémorisé
+    def memo(self):
+        """Texte des pages mémorisées (vide s'il a expiré)."""
+        if self._mem and time.time() - self._mem_t > MEM_TTL:
+            LOG("contexte mémorisé expiré → oublié")
+            self._mem = []
+        return "\n\n".join("<document titre=\"%s\">\n%s\n</document>"
+                           % (m["title"].replace('"', "'"), m["text"]) for m in self._mem)
+
+    def memorize(self):
+        """Ctrl + Alt + L : garde la page sous la souris en mémoire ; les
+        questions suivantes s'en servent, même sur une autre page. Deux fois
+        de suite sur la même page (moins de 4 s) = tout oublier.
+        → l'emoji à montrer : ✅ gardée, 🗑️ oubliée, ❌ page illisible."""
+        winsys.wait_modifiers_released(2.0)
+        x, y = winsys.cursor_pos()
+        hwnd = winsys.window_at(x, y) or winsys.foreground()
+        pid = winsys.window_pid(hwnd)
+        if not hwnd or not pid or pid == self.own_pid:
+            LOG("mémoriser: pas de page sous la souris")
+            return "❌"
+        try:
+            scan = uia.page_scan(hwnd, "", None) or {}
+        except Exception as e:
+            LOG("mémoriser: page_scan:", e)
+            scan = {}
+        title = (scan.get("title") or winsys.window_title(hwnd) or "page").strip()
+        text = (scan.get("context") or "").strip()
+        now = time.time()
+        self.memo()                               # purge si expiré
+        if self._mem and now - self._mem_t < 4 and self._mem[-1]["title"] == title:
+            self._mem, self._mem_t = [], 0.0
+            LOG("mémoriser: contexte vidé (deux fois de suite)")
+            return "🗑️"
+        if len(text) < 20:
+            LOG("mémoriser: page illisible |", len(text), "car.")
+            return "❌"
+        self._mem = [m for m in self._mem if m["title"] != title]   # même page : mise à jour
+        self._mem.append({"title": title, "text": text})
+        while len(self._mem) > 1 and sum(len(m["text"]) for m in self._mem) > MEM_MAX:
+            self._mem.pop(0)
+        self._mem_t = now
+        LOG("mémoriser:", title[:60], "|", len(text), "car. | contexte", len(self._mem),
+            "doc(s),", sum(len(m["text"]) for m in self._mem), "car.")
+        return "✅"
 
     # --------------------------------------------------------- raccourci
     def on_shortcut(self):
@@ -179,7 +228,7 @@ class Engine:
                    "context": scan.get("context", "") if with_page else "",
                    "full_page": bool(with_page),
                    "field_label": (field or {}).get("label", ""), "single_line": single,
-                   "options": options, "multi": multi}
+                   "options": options, "multi": multi, "memo": self.memo()}
             on_text = self.ui.bubble_update if mode == "explain" else (lambda t: None)
             return self.answer_fn(req, on_text)
 

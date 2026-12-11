@@ -320,6 +320,20 @@ def main(args):
                         log("viser", quoi, (x, y), "→", repr(q[:60]), "ok" if ok else "RATÉ (attendu %r)" % exp[:40])
             except Exception:
                 rep["in_field"].append({"err": traceback.format_exc(), "ok": False})
+            # Mémoire (Ctrl + Alt + L) : la page entière gardée, puis oubliée
+            # au deuxième appui.
+            try:
+                winsys.set_cursor(12, 300)
+                time.sleep(0.3)
+                e1 = eng.memorize()
+                memo = eng.memo()
+                q1 = norm(qs[0]["q"])[:25]
+                e2 = eng.memorize()
+                ok = e1 == "✅" and q1 in norm(memo) and e2 == "🗑️" and not eng.memo()
+                rep["memoire"] = {"ok": ok, "car": len(memo), "emojis": [e1, e2]}
+                log("mémoire", "ok" if ok else "RATÉ", rep["memoire"])
+            except Exception:
+                rep["memoire"] = {"ok": False, "err": traceback.format_exc()}
             try:
                 rep["tree"] = dump_tree(hwnd)
             except Exception:

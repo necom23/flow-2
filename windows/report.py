@@ -27,6 +27,11 @@ for path in [a for a in args if a != "--check"]:
     if "in_field" in rep and not rep["in_field"]:
         print("   viser : aucune question trouvée")
         bad = True
+    if "memoire" in rep:
+        m = rep["memoire"]
+        print("   mémoire Ctrl+Alt+L :", "ok" if m.get("ok") else "RATÉ", m)
+        if not m.get("ok"):
+            bad = True
     for s in rep.get("statuses", []):
         print("   page:", s)
     if not check:
