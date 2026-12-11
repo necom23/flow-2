@@ -37,7 +37,6 @@ jobs:
           $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--startup-test', "$PWD\startup.json" -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "lancement bloqué" }
           Get-Content startup.json
-            update.json
           if ($p.ExitCode -ne 0) { exit 1 }
       - name: Mise à jour depuis l'appli (téléchargement + remplacement)
         shell: pwsh
@@ -78,6 +77,7 @@ jobs:
             windows/dist/Flow-2.0.exe
             selftest.json
             startup.json
+            update.json
             e2e-*.json
             e2e-*.png
       - name: Verdict (toutes les questions réussies)
