@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QCM d'entraînement — Flow 2.0</title>
+<style>
+  :root { --bg:#0e0e0e; --card:#191919; --line:#2c2c2c; --txt:#f2f2f2; --mut:#9a9a9a; --y:#f5c400; --ok:#3ecf6e; --ko:#ff5a52; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.5 -apple-system, system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:rgba(14,14,14,.94); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:14px 20px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; }
+  header .how { color:var(--mut); font-size:13px; flex:1; min-width:240px; }
+  kbd { background:#2a2a2a; border:1px solid #3a3a3a; border-radius:5px; padding:0 5px; font-size:12px; }
+  #score { font-weight:700; color:var(--y); font-size:16px; white-space:nowrap; }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 80px; }
+  .q { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin:14px 0; }
+  .type { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--y); margin-bottom:4px; }
+  .q > p.qt { margin:0 0 10px; font-weight:600; }
+  .st { float:right; font-size:12px; padding:2px 9px; border-radius:20px; background:#262626; color:var(--mut); margin-left:10px; }
+  .st.ok { background:rgba(62,207,110,.15); color:var(--ok); }
+  .st.ko { background:rgba(255,90,82,.15); color:var(--ko); }
+  label { display:block; padding:4px 0; cursor:pointer; }
+  input[type=text], input[type=number], textarea, select { background:#111; color:var(--txt); border:1px solid #3a3a3a; border-radius:8px; padding:8px 10px; font:inherit; width:100%; max-width:420px; }
+  textarea { min-height:70px; }
+  .gf { display:flex; align-items:center; gap:10px; padding:6px 0; cursor:pointer; }
+  .gf .dot { width:18px; height:18px; border-radius:50%; border:2px solid #777; flex:none; }
+  .gf .box { width:18px; height:18px; border-radius:4px; border:2px solid #777; flex:none; }
+  .gf[aria-checked=true] .dot, .gf[aria-checked=true] .box { background:var(--y); border-color:var(--y); }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; }
+  .btns button, .listbox div, .cards div { background:#222; color:var(--txt); border:1px solid #3a3a3a; border-radius:9px; padding:8px 14px; font:inherit; cursor:pointer; }
+  .btns button.on, .listbox div[aria-selected=true], .cards div.on { background:var(--y); color:#111; border-color:var(--y); }
+  .btns .next { background:transparent; color:var(--mut); }
+  .listbox { display:flex; flex-direction:column; gap:6px; max-width:320px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }
+  .cards div { text-align:center; padding:14px 8px; }
+  .img-opts { display:flex; gap:12px; flex-wrap:wrap; }
+  .img-opts label { text-align:center; }
+  .img-opts img { display:block; width:72px; height:48px; border-radius:6px; margin:0 auto 4px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { padding:6px 4px; text-align:center; border-bottom:1px solid var(--line); }
+  td:first-child, th:first-child { text-align:left; }
+  .scale { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .scale label { display:flex; flex-direction:column; align-items:center; padding:0 4px; }
+  .mood .answernumber { color:var(--mut); margin-right:4px; }
+  .mood .r { display:flex; align-items:center; gap:6px; padding:4px 0; }
+  .mood .r > div { display:flex; }
+  ul.wp { list-style:none; padding:0; margin:0; }
+  ul.wp li { padding:4px 0; }
+  .sub { color:var(--mut); font-size:13px; margin:-6px 0 10px; }
+  footer { color:var(--mut); font-size:12px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>QCM d'entraînement Flow 2.0</h1>
+  <div class="how">Souris sur une question, puis <b>ton raccourci</b> (par défaut <kbd>⌥ droite</kbd> + <kbd>⌘ droite</kbd>). Chaque carte dit si Flow a bien répondu.</div>
+  <div id="score">0 / 0</div>
+</header>
+<main>
+
+<!-- 1 -->
+<div class="q" data-k="1" data-exp="Paris">
+  <div class="type">1 · Boutons radio classiques</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Quelle est la capitale de la France ?</p>
+  <label><input type="radio" name="q1" value="Lyon"> Lyon</label>
+  <label><input type="radio" name="q1" value="Paris"> Paris</label>
+  <label><input type="radio" name="q1" value="Marseille"> Marseille</label>
+  <label><input type="radio" name="q1" value="Lille"> Lille</label>
+</div>
+
+<!-- 2 -->
+<div class="q" data-k="2" data-exp="8">
+  <div class="type">2 · Radio + libellé séparé (for=)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Combien font 5 + 3 ?</p>
+  <input type="radio" name="q2" id="q2a" value="6"><label for="q2a" style="display:inline"> 6</label><br>
+  <input type="radio" name="q2" id="q2b" value="7"><label for="q2b" style="display:inline"> 7</label><br>
+  <input type="radio" name="q2" id="q2c" value="8"><label for="q2c" style="display:inline"> 8</label><br>
+  <input type="radio" name="q2" id="q2d" value="9"><label for="q2d" style="display:inline"> 9</label>
+</div>
+
+<!-- 3 -->
+<div class="q" data-k="3" data-exp="Rouge|Bleu|Blanc">
+  <div class="type">3 · Cases à cocher (plusieurs réponses)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Quelles sont les couleurs du drapeau français ? (plusieurs réponses)</p>
+  <label><input type="checkbox" name="q3" value="Rouge"> Rouge</label>
+  <label><input type="checkbox" name="q3" value="Vert"> Vert</label>
+  <label><input type="checkbox" name="q3" value="Bleu"> Bleu</label>
+  <label><input type="checkbox" name="q3" value="Jaune"> Jaune</label>
+  <label><input type="checkbox" name="q3" value="Blanc"> Blanc</label>
+</div>
+
+<!-- 4 -->
+<div class="q mood" data-k="4" data-exp="Doubler le stock">
+  <div class="type">4 · Façon Moodle (« a. » à part)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Une boutique est en rupture à chaque pic de pub. Que faire en priorité ?</p>
+  <div class="r"><input type="radio" name="q4" value="Doubler le budget pub" aria-labelledby="q4a"><div id="q4a"><span class="answernumber">a.</span><div>Doubler le budget pub</div></div></div>
+  <div class="r"><input type="radio" name="q4" value="Doubler le stock" aria-labelledby="q4b"><div id="q4b"><span class="answernumber">b.</span><div>Doubler le stock</div></div></div>
+  <div class="r"><input type="radio" name="q4" value="Changer de logo" aria-labelledby="q4c"><div id="q4c"><span class="answernumber">c.</span><div>Changer de logo</div></div></div>
+  <div class="r"><input type="radio" name="q4" value="Supprimer le site" aria-labelledby="q4d"><div id="q4d"><span class="answernumber">d.</span><div>Supprimer le site</div></div></div>
+</div>
+
+<!-- 5 -->
+<div class="q" data-k="5" data-exp="Instagram">
+  <div class="type">5 · Façon Google Forms (faux radios)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Quel réseau social appartient au groupe Meta ?</p>
+  <div role="radiogroup" class="gfg">
+    <div class="gf" role="radio" aria-checked="false" aria-label="TikTok" data-v="TikTok" tabindex="0"><span class="dot"></span><span>TikTok</span></div>
+    <div class="gf" role="radio" aria-checked="false" aria-label="Instagram" data-v="Instagram" tabindex="-1"><span class="dot"></span><span>Instagram</span></div>
+    <div class="gf" role="radio" aria-checked="false" aria-label="Snapchat" data-v="Snapchat" tabindex="-1"><span class="dot"></span><span>Snapchat</span></div>
+    <div class="gf" role="radio" aria-checked="false" aria-label="Pinterest" data-v="Pinterest" tabindex="-1"><span class="dot"></span><span>Pinterest</span></div>
+  </div>
+</div>
+
+<!-- 6 -->
+<div class="q" data-k="6" data-exp="Lundi|Mardi">
+  <div class="type">6 · Façon Google Forms (fausses cases à cocher)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Lesquels sont des jours de la semaine ? (plusieurs réponses)</p>
+  <div role="group">
+    <div class="gf" role="checkbox" aria-checked="false" aria-label="Lundi" data-v="Lundi" tabindex="0"><span class="box"></span><span>Lundi</span></div>
+    <div class="gf" role="checkbox" aria-checked="false" aria-label="Avril" data-v="Avril" tabindex="0"><span class="box"></span><span>Avril</span></div>
+    <div class="gf" role="checkbox" aria-checked="false" aria-label="Mardi" data-v="Mardi" tabindex="0"><span class="box"></span><span>Mardi</span></div>
+    <div class="gf" role="checkbox" aria-checked="false" aria-label="Hiver" data-v="Hiver" tabindex="0"><span class="box"></span><span>Hiver</span></div>
+  </div>
+</div>
+
+<!-- 7 -->
+<div class="q" data-k="7" data-exp="Jupiter">
+  <div class="type">7 · Boutons de réponse (Typeform, Kahoot…)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Quelle est la plus grosse planète du système solaire ?</p>
+  <div class="btns choice">
+    <button type="button" data-v="Mars">A · Mars</button>
+    <button type="button" data-v="Jupiter">B · Jupiter</button>
+    <button type="button" data-v="Vénus">C · Vénus</button>
+    <button type="button" data-v="Terre">D · Terre</button>
+  </div>
+  <div class="btns" style="margin-top:10px"><button type="button" class="next">Valider</button></div>
+</div>
+
+<!-- 8 -->
+<div class="q" data-k="8" data-exp="Faux">
+  <div class="type">8 · Vrai / Faux en boutons</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Vrai ou faux : un ROAS de 1 veut dire que la pub est rentable.</p>
+  <div class="btns choice">
+    <button type="button" data-v="Vrai">Vrai</button>
+    <button type="button" data-v="Faux">Faux</button>
+  </div>
+</div>
+
+<!-- 9 -->
+<div class="q" data-k="9" data-exp="Espagne">
+  <div class="type">9 · Menu déroulant natif</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Dans quel pays se trouve Madrid ?</p>
+  <select name="q9">
+    <option value="">Choisir…</option>
+    <option>Italie</option>
+    <option>Portugal</option>
+    <option>Espagne</option>
+    <option>Mexique</option>
+  </select>
+</div>
+
+<!-- 10 -->
+<div class="q" data-k="10" data-exp="Eau">
+  <div class="type">10 · Liste de choix (role=listbox)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Que veut dire « H2O » ?</p>
+  <div class="listbox" role="listbox" aria-label="Que veut dire « H2O » ?">
+    <div role="option" aria-selected="false" data-v="Sel" tabindex="0">Sel</div>
+    <div role="option" aria-selected="false" data-v="Eau" tabindex="-1">Eau</div>
+    <div role="option" aria-selected="false" data-v="Sucre" tabindex="-1">Sucre</div>
+    <div role="option" aria-selected="false" data-v="Air" tabindex="-1">Air</div>
+  </div>
+</div>
+
+<!-- 11 -->
+<div class="q" data-k="11" data-exp="12">
+  <div class="type">11 · Cartes cliquables (div sans rôle)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Combien y a-t-il de mois dans une année ?</p>
+  <div class="cards choice">
+    <div data-v="10">10</div>
+    <div data-v="12">12</div>
+    <div data-v="52">52</div>
+    <div data-v="365">365</div>
+  </div>
+</div>
+
+<!-- 12 -->
+<div class="q" data-k="12" data-exp="Chat">
+  <div class="type">12 · Réponses en images</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Quel animal miaule ?</p>
+  <div class="img-opts">
+    <label><input type="radio" name="q12" value="Chien"><img alt="Chien" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 48'%3E%3Crect width='72' height='48' fill='%23444'/%3E%3C/svg%3E"></label>
+    <label><input type="radio" name="q12" value="Chat"><img alt="Chat" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 48'%3E%3Crect width='72' height='48' fill='%23555'/%3E%3C/svg%3E"></label>
+    <label><input type="radio" name="q12" value="Vache"><img alt="Vache" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 48'%3E%3Crect width='72' height='48' fill='%23666'/%3E%3C/svg%3E"></label>
+  </div>
+</div>
+
+<!-- 13 -->
+<div class="q" data-k="13" data-exp="Toujours">
+  <div class="type">13 · Grille (tableau de radios)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">À quelle fréquence le soleil se lève-t-il le matin ?</p>
+  <table>
+    <tr><th></th><th>Jamais</th><th>Parfois</th><th>Souvent</th><th>Toujours</th></tr>
+    <tr><td>Le soleil se lève</td>
+      <td><input type="radio" name="q13" value="Jamais" aria-label="Jamais"></td>
+      <td><input type="radio" name="q13" value="Parfois" aria-label="Parfois"></td>
+      <td><input type="radio" name="q13" value="Souvent" aria-label="Souvent"></td>
+      <td><input type="radio" name="q13" value="Toujours" aria-label="Toujours"></td></tr>
+  </table>
+</div>
+
+<!-- 14 -->
+<div class="q" data-k="14" data-exp="5">
+  <div class="type">14 · Échelle 1 à 5</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">De 1 (faux) à 5 (vrai) : l'eau mouille.</p>
+  <div class="scale">
+    <span>Faux</span>
+    <label>1<input type="radio" name="q14" value="1"></label>
+    <label>2<input type="radio" name="q14" value="2"></label>
+    <label>3<input type="radio" name="q14" value="3"></label>
+    <label>4<input type="radio" name="q14" value="4"></label>
+    <label>5<input type="radio" name="q14" value="5"></label>
+    <span>Vrai</span>
+  </div>
+</div>
+
+<!-- 15 -->
+<div class="q" data-k="15" data-exp="Rome">
+  <div class="type">15 · Liste à puces avec radios (quiz WordPress)</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Quelle est la capitale de l'Italie ?</p>
+  <ul class="wp">
+    <li><input type="radio" name="q15" id="q15a" value="Milan"> <span>Milan</span></li>
+    <li><input type="radio" name="q15" id="q15b" value="Rome"> <span>Rome</span></li>
+    <li><input type="radio" name="q15" id="q15c" value="Naples"> <span>Naples</span></li>
+    <li><input type="radio" name="q15" id="q15d" value="Venise"> <span>Venise</span></li>
+  </ul>
+</div>
+
+<!-- 16 -->
+<div class="q" data-k="16" data-exp="~Berlin">
+  <div class="type">16 · Réponse courte</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Quelle est la capitale de l'Allemagne ?</p>
+  <input type="text" name="q16" placeholder="Votre réponse">
+</div>
+
+<!-- 17 -->
+<div class="q" data-k="17" data-exp="~100">
+  <div class="type">17 · Nombre</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Combien font 25 × 4 ?</p>
+  <input type="number" name="q17" placeholder="Votre réponse">
+</div>
+
+<!-- 18 -->
+<div class="q" data-k="18" data-exp="*">
+  <div class="type">18 · Paragraphe</div>
+  <span class="st">pas répondu</span>
+  <p class="qt">Expliquez en deux phrases à quoi sert un pixel Meta.</p>
+  <textarea name="q18" placeholder="Votre réponse"></textarea>
+</div>
+
+<!-- 19 -->
+<div class="q" data-k="19" data-exp="bulle">
+  <div class="type">19 · Question sans case (doit ouvrir la bulle)</div>
+  <span class="st">regarde la bulle</span>
+  <p class="qt">Est-ce que l'eau bout à 100 °C au niveau de la mer ?</p>
+  <p class="sub">Rien à cocher ici : Flow doit répondre « oui » dans sa petite bulle près de la souris, sans ouvrir d'autre fenêtre. Pas compté dans le score.</p>
+</div>
+
+<footer>Les bonnes réponses sont évidentes exprès : si une carte est rouge ou reste grise, c'est Flow qui n'a pas su répondre, pas Claude qui s'est trompé.</footer>
+</main>
+
+<script>
+(function () {
+  const qs = [...document.querySelectorAll('.q')].filter(q => q.dataset.exp !== 'bulle');
+  // Comportements des faux contrôles (comme les vrais sites).
+  document.querySelectorAll('[role=radio]').forEach(el => el.addEventListener('click', () => {
+    el.parentElement.querySelectorAll('[role=radio]').forEach(o => o.setAttribute('aria-checked', o === el ? 'true' : 'false'));
+  }));
+  document.querySelectorAll('[role=checkbox]').forEach(el => el.addEventListener('click', () => {
+    el.setAttribute('aria-checked', el.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+  }));
+  document.querySelectorAll('[role=option]').forEach(el => el.addEventListener('click', () => {
+    el.parentElement.querySelectorAll('[role=option]').forEach(o => o.setAttribute('aria-selected', o === el ? 'true' : 'false'));
+  }));
+  document.querySelectorAll('.choice > *').forEach(el => el.addEventListener('click', () => {
+    el.parentElement.querySelectorAll(':scope > *').forEach(o => o.classList.toggle('on', o === el));
+  }));
+  document.querySelectorAll('.manual').forEach(el => el.addEventListener('click', () => {
+    el.parentElement.querySelectorAll('.manual').forEach(o => o.classList.toggle('on', o === el));
+  }));
+  // Keyboard on fake controls.
+  document.querySelectorAll('[role=radio],[role=checkbox],[role=option]').forEach(el => el.addEventListener('keydown', e => {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); el.click(); }
+  }));
+
+  function answers(q) {
+    const out = [];
+    q.querySelectorAll('input[type=radio]:checked, input[type=checkbox]:checked').forEach(i => out.push(i.value));
+    q.querySelectorAll('[aria-checked=true],[aria-selected=true]').forEach(i => out.push(i.dataset.v));
+    q.querySelectorAll('.on').forEach(i => out.push(i.dataset.v));
+    q.querySelectorAll('select').forEach(s => { if (s.value) out.push(s.value); });
+    q.querySelectorAll('input[type=text], input[type=number], textarea').forEach(i => { if (i.value.trim()) out.push(i.value.trim()); });
+    return out.filter(Boolean);
+  }
+  const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  function check() {
+    let ok = 0;
+    qs.forEach(q => {
+      const st = q.querySelector('.st'), exp = q.dataset.exp, got = answers(q);
+      let cls = '', txt = 'pas répondu';
+      if (got.length) {
+        let good;
+        if (exp === '*') good = got.join(' ').length > 20;
+        else if (exp.startsWith('~')) good = norm(got.join(' ')).includes(norm(exp.slice(1)));
+        else {
+          const want = exp.split('|').map(norm).sort().join('|');
+          good = got.map(norm).sort().join('|') === want;
+        }
+        cls = good ? 'ok' : 'ko';
+        txt = (good ? '✓ ' : '✗ ') + got.join(', ').slice(0, 40);
+        if (good) ok++;
+      }
+      if (st.textContent !== txt) { st.textContent = txt; st.className = 'st ' + cls; }
+    });
+    document.getElementById('score').textContent = ok + ' / ' + qs.length;
+  }
+  ['click', 'change', 'input', 'keyup'].forEach(ev => document.addEventListener(ev, () => setTimeout(check, 30), true));
+  setInterval(check, 500);
+  check();
+  window.flowAnswers = () => qs.map(q => q.dataset.k + ':' + answers(q).join('/')).join(' ; ');
+})();
+</script>
+</body>
+</html>
