@@ -181,11 +181,30 @@ def _is_search(el):
     return "search" in lt or "recherche" in lt
 
 
+_CONTROLS = (T_RADIO, T_CHECKBOX, T_EDIT, T_SPINNER, T_COMBO, T_BUTTON)
+
+
+def _has_control(el, limit=30):
+    """Une vraie case (radio, case à cocher, champ…) dans l'élément ?"""
+    stack = list(_kids(el))
+    while stack and limit > 0:
+        limit -= 1
+        e = stack.pop()
+        if _val(e, P_CT) in _CONTROLS:
+            return True
+        stack.extend(_kids(e))
+    return False
+
+
 def _press_items(kids):
-    """Options d'une liste de choix (role=listbox / option)."""
+    """Options d'une liste de choix (role=listbox / option). Une liste à puces
+    qui contient de vrais boutons radio (quiz WordPress) n'en est pas une :
+    on descend jusqu'aux boutons."""
     out = []
     for k in kids:
         if _val(k, P_CT) not in (T_LISTITEM, T_TEXT, T_GROUP, T_DATAITEM, T_CUSTOM):
+            return []
+        if _has_control(k):
             return []
         label = (_s(k, P_NAME) or _s(k, P_VALUE) or _text_of(k, 12)).strip()
         if not label or len(label) > 120:
