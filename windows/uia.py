@@ -233,6 +233,39 @@ def _inline_para(el, kids=None):
     return out if 8 <= len(out) <= 1500 else None
 
 
+def _editor_frame(el):
+    """Page intégrée minuscule, faite seulement de texte (TinyMCE de Moodle :
+    Chrome n'y déclare aucune case, juste « Rich Text Area » et un groupe)."""
+    stack, n = list(_kids(el)), 0
+    while stack:
+        e = stack.pop()
+        n += 1
+        if n > 40 or _val(e, P_CT) not in (T_DOCUMENT, T_GROUP, T_TEXT, T_PANE, T_CUSTOM):
+            return False
+        stack.extend(_kids(e))
+    return n >= 1
+
+
+def _merge_runs(nodes):
+    """Chrome sous Windows livre « …is generally » / « not feasible » / « for
+    most… » à plat, sans paragraphe autour : on recolle les morceaux d'une même
+    phrase (l'un finit ou l'autre commence par une espace). « runs » garde les
+    morceaux pour retrouver celui qui est sous la souris."""
+    out = []
+    for n in nodes:
+        if n["kind"] == "text":
+            prev = out[-1] if out and out[-1]["kind"] == "text" else None
+            a, b = (prev["text"] if prev else ""), n["text"]
+            if prev and (a[-1:].isspace() or b[:1].isspace()) \
+                    and not a.rstrip().endswith((".", "?", "!", ":")):
+                prev["text"] = a + b
+                prev["runs"].append(b)
+                continue
+            n = dict(n, runs=[b])
+        out.append(n)
+    return out
+
+
 def _rich_editable(el):
     """Zone de texte d'un éditeur (TinyMCE de Moodle : le texte est dans une
     page intégrée modifiable), pas un <input>."""
@@ -314,8 +347,9 @@ def walk(root, max_nodes=20000, budget=5.0):
             continue
         # Page intégrée modifiable (TinyMCE) — pas un groupe : Chrome donne
         # aussi une « valeur » modifiable aux groupes de faux boutons radio.
-        if ct == T_DOCUMENT and el is not root and _rich_editable(el):
-            nodes.append({"kind": "field", "el": el, "role": "rich", "value": value,
+        if ct == T_DOCUMENT and el is not root and (_rich_editable(el) or _editor_frame(el)):
+            nodes.append({"kind": "field", "el": el, "role": "rich",
+                          "value": "" if value.startswith("about:") else (value or _text_of(el, 40)),
                           "label": " ".join(x for x in (name, _s(el, P_HELP)) if x),
                           "enabled": enabled})
             continue
@@ -375,7 +409,7 @@ def walk(root, max_nodes=20000, budget=5.0):
                 nodes.append(card)
                 continue
         stack.extend(reversed(kids))
-    return nodes
+    return _merge_runs(nodes)
 
 
 # --------------------------------------------- même logique que sur Mac
@@ -508,12 +542,18 @@ def page_scan(hwnd, selection):
     sel = _norm(selection)
     key = sel[:40]
     idx = None
-    for i, n in enumerate(nodes):
-        if n["kind"] != "text":
-            continue
-        t = _norm(n["text"])
-        if t and ((key and key in t) or (len(t) >= 12 and t in sel)):
-            idx = i
+    # D'abord le morceau exact sous la souris (« Which of the following is »
+    # est aussi DANS la question d'avant), puis un début, puis n'importe où.
+    for test in (lambda t, n: sel and any(_norm(r) == sel for r in n.get("runs", ())),
+                 lambda t, n: key and t.startswith(key),
+                 lambda t, n: (key and key in t) or (len(t) >= 12 and t in sel)):
+        for i, n in enumerate(nodes):
+            if n["kind"] == "text":
+                t = _norm(n["text"])
+                if t and test(t, n):
+                    idx = i
+                    break
+        if idx is not None:
             break
 
     texts, last = [], None
