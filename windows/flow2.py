@@ -24,7 +24,7 @@ import webbrowser
 import flow_acces
 
 APP_NAME = "Flow 2.0"
-VERSION = "1.2.4"
+VERSION = "1.2.5"
 TEST_URL = "https://necom23.github.io/flow-2/test.html"
 KEY_URL = "https://console.anthropic.com/settings/keys"
 SUPPORT_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
@@ -456,7 +456,14 @@ class Settings:
         ttk.Label(f, text="Flow 2.0 reste ouvert en fond : son icône est près de l'horloge "
                           "(flèche ^ en bas à droite).", style="Mut.TLabel",
                   wraplength=440).pack(anchor="w", pady=(12, 0))
-        ttk.Label(f, text="Version %s" % VERSION, style="Mut.TLabel").pack(anchor="w")
+        vrow = ttk.Frame(f)
+        vrow.pack(fill="x", pady=(8, 0))
+        ttk.Label(vrow, text="Flow 2.0 · version %s" % VERSION).pack(side="left")
+        ttk.Button(vrow, text="Mettre à jour",
+                   command=lambda: app.call(app._maj_clic)).pack(side="left", padx=(10, 0))
+        ttk.Label(f, text="Les mises à jour s'installent toutes seules ; ta clé d'accès, ta clé "
+                          "API et tes réglages sont toujours gardés.", style="Mut.TLabel",
+                  wraplength=440).pack(anchor="w")
 
         w.protocol("WM_DELETE_WINDOW", self._close)
         w.bind("<KeyPress>", self._on_key)
@@ -687,6 +694,7 @@ class App:
             from PIL import Image
             img = Image.open(resource("icon.png"))
             menu = pystray.Menu(
+                pystray.MenuItem("Flow 2.0 · version %s" % VERSION, None, enabled=False),
                 pystray.MenuItem("Réglages…", lambda: self.call(self.settings.open),
                                  default=True),
                 pystray.MenuItem("Tester sur un QCM", lambda: webbrowser.open(TEST_URL)),
@@ -731,12 +739,7 @@ class App:
         if not getattr(sys, "frozen", False):
             messagebox.showinfo(APP_NAME, "Version de développement : mets à jour à la main.")
             return
-        if not messagebox.askyesno(
-                "Mettre à jour Flow 2.0 ?",
-                "Passer de la v%s à la v%s ?\n\nFlow 2.0 télécharge la nouvelle version, "
-                "se ferme et se relance tout seul (1 minute environ). Ta clé et tes "
-                "réglages sont gardés." % (VERSION, v)):
-            return
+        log("maj: bouton → installation de la v%s" % v)
         self._maj_installer(v)
 
     def _maj_installer(self, v):
