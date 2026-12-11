@@ -1,0 +1,53 @@
+name: Flow 2.0 Windows
+on:
+  push:
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Aucune donnée perso dans le code
+        shell: bash
+        run: |
+          if grep -rIiE 'sk-ant-api|Noah|noah@|/Users/noah|Mushido|SolaireSkin|Epilae|Atelier Marti' windows; then
+            echo "données perso : fabrication arrêtée"; exit 1; fi
+      - name: Fabriquer l'exe
+        shell: pwsh
+        run: ./windows/build.ps1
+      - name: Auto-test de l'exe
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--selftest', "$PWD\selftest.json" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "selftest bloqué" }
+          Get-Content selftest.json
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: QCM de test dans Chrome
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--e2e','chrome',"$PWD\test.html","$PWD\e2e-chrome.json" -PassThru
+          if (-not $p.WaitForExit(900000)) { $p.Kill() }
+          python windows/report.py e2e-chrome.json
+      - name: QCM de test dans Edge
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath windows/dist/Flow-2.0.exe -ArgumentList '--e2e','edge',"$PWD\test.html","$PWD\e2e-edge.json" -PassThru
+          if (-not $p.WaitForExit(900000)) { $p.Kill() }
+          python windows/report.py e2e-edge.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flow-2.0-windows
+          path: |
+            windows/dist/Flow-2.0.exe
+            selftest.json
+            e2e-*.json
+            e2e-*.png
+      - name: Verdict (toutes les questions réussies)
+        run: python windows/report.py --check e2e-chrome.json e2e-edge.json
