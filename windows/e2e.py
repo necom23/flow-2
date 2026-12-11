@@ -222,8 +222,14 @@ def main(args):
                     rep["results"].append(r)
                     log("Q%d introuvable" % q["k"])
                     continue
+                # Comme quelqu'un qui clique à côté avant de passer à la suite :
+                # l'éditeur rempli juste avant perd le curseur (sinon il ramène
+                # la page vers lui pendant qu'on vise la question suivante).
+                winsys.set_cursor(12, 300)
+                winsys.click_at(12, 300)
+                time.sleep(0.6)
                 uia.scroll_into_view(el)
-                time.sleep(0.5)
+                time.sleep(1.2)
                 rc = uia.element_rect(el)
                 # Un éditeur qui garde le curseur peut ramener la page vers lui
                 # après coup : on attend que la question ne bouge plus.
@@ -238,7 +244,7 @@ def main(args):
                 y = (rc[1] + rc[3]) // 2
                 winsys.set_cursor(x, y)
                 time.sleep(0.3)
-                log("Q%d souris en" % q["k"], (x, y), q["q"][:50])
+                log("Q%d souris en" % q["k"], (x, y), "| rect", rc, q["q"][:50])
                 eng.ui.events = []
                 t0 = time.time()
                 res = eng.handle_at(x, y)
