@@ -244,6 +244,20 @@ def main(args):
                 y = (rc[1] + rc[3]) // 2
                 winsys.set_cursor(x, y)
                 time.sleep(0.3)
+                # Vérifie ce qui est VRAIMENT sous la souris (Chrome annonce
+                # parfois la position avant d'avoir fini de défiler).
+                for _ in range(4):
+                    seen, _p = uia.hover_question(x, y)
+                    if seen and norm(seen)[:15] in norm(q["q"]):
+                        break
+                    log("Q%d sous la souris : %r, je revise" % (q["k"], (seen or "")[:40]))
+                    uia.scroll_into_view(el)
+                    time.sleep(1.5)
+                    rc = uia.element_rect(el)
+                    x = rc[0] + min(40, max(4, (rc[2] - rc[0]) // 3))
+                    y = (rc[1] + rc[3]) // 2
+                    winsys.set_cursor(x, y)
+                    time.sleep(0.3)
                 log("Q%d souris en" % q["k"], (x, y), "| rect", rc, q["q"][:50])
                 eng.ui.events = []
                 t0 = time.time()
