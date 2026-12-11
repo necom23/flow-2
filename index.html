@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Télécharger Flow 2.0</title>
+<link rel="icon" href="windows/icon.png">
+<meta name="description" content="Flow 2.0 : Claude répond à tes QCM et formulaires d'un raccourci clavier. Mac et Windows.">
+<style>
+  :root { --bg:#0e0e0e; --card:#191919; --line:#2c2c2c; --txt:#f2f2f2; --mut:#9a9a9a; --y:#f5c400; --ok:#3ecf6e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.55 -apple-system, "Segoe UI", system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:48px 20px 64px; }
+  .hero { display:flex; gap:18px; align-items:center; margin-bottom:10px; }
+  .hero img { width:72px; height:72px; border-radius:18px; flex:none; }
+  h1 { font-size:32px; margin:0; letter-spacing:-.01em; }
+  .tag { color:var(--mut); margin:2px 0 0; }
+  .what { margin:22px 0 26px; padding:0; list-style:none; display:grid; gap:6px; }
+  .what li::before { content:"→ "; color:var(--y); }
+  .cle { display:none; background:rgba(245,196,0,.08); border:1px solid rgba(245,196,0,.45); border-radius:14px; padding:14px 16px; margin:0 0 22px; }
+  .cle b { display:block; margin-bottom:6px; }
+  .cle .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  code { font:600 15px/1.4 ui-monospace, "SF Mono", Consolas, monospace; background:#111; border:1px solid #333; border-radius:8px; padding:7px 10px; color:var(--txt); word-break:break-all; }
+  .tabs { display:flex; gap:10px; margin:0 0 14px; }
+  .tab { flex:1; background:var(--card); color:var(--txt); border:1px solid var(--line); border-radius:12px; padding:12px; font:600 15px/1 inherit; font-family:inherit; cursor:pointer; }
+  .tab[aria-selected=true] { border-color:var(--y); box-shadow:inset 0 0 0 1px var(--y); }
+  .os { display:none; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px 22px 18px; }
+  .os.on { display:block; }
+  .big { display:inline-flex; align-items:center; gap:10px; background:var(--y); color:#111; text-decoration:none; font-weight:700; font-size:17px; border-radius:12px; padding:14px 22px; border:0; cursor:pointer; font-family:inherit; }
+  .big:hover { filter:brightness(1.06); }
+  .small { background:#262626; color:var(--txt); border:1px solid #3a3a3a; border-radius:9px; padding:7px 12px; font:600 14px/1 inherit; font-family:inherit; cursor:pointer; }
+  .meta { color:var(--mut); font-size:13px; margin:8px 0 18px; }
+  ol { margin:0; padding-left:22px; display:grid; gap:8px; }
+  ol li::marker { color:var(--y); font-weight:700; }
+  details { margin-top:18px; border-top:1px solid var(--line); padding-top:14px; }
+  summary { cursor:pointer; color:var(--mut); }
+  .warn { margin-top:26px; color:var(--mut); font-size:14px; border-left:3px solid var(--y); padding:2px 0 2px 12px; }
+  .foot { margin-top:22px; color:var(--mut); font-size:14px; }
+  a { color:var(--y); }
+  kbd { background:#2a2a2a; border:1px solid #3a3a3a; border-radius:5px; padding:0 6px; font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="hero">
+    <img src="windows/icon.png" alt="">
+    <div>
+      <h1>Flow 2.0</h1>
+      <p class="tag">Claude répond à tes questions, d'un raccourci clavier.</p>
+    </div>
+  </div>
+  <ul class="what">
+    <li>QCM : il coche la bonne réponse.</li>
+    <li>Question avec une case : il écrit la réponse dedans.</li>
+    <li>Sinon : une petite bulle répond à côté de la souris.</li>
+  </ul>
+
+  <div class="cle" id="cle">
+    <b>Ta clé d'accès (à coller au premier lancement)</b>
+    <div class="row"><code id="cle-txt"></code><button class="small" data-copy="cle-txt">Copier</button></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="t-win" aria-controls="win">Windows</button>
+    <button class="tab" role="tab" id="t-mac" aria-controls="mac">Mac</button>
+  </div>
+
+  <section class="os" id="win" role="tabpanel" aria-labelledby="t-win">
+    <a class="big" href="https://github.com/necom23/flow-2/releases/latest/download/Flow-2.0-Windows.exe">⬇ Télécharger pour Windows</a>
+    <div class="meta">Windows 10 ou 11 · un seul fichier (29 Mo), rien d'autre à installer.</div>
+    <ol>
+      <li>Ouvre le fichier téléchargé <b>Flow-2.0-Windows.exe</b>.</li>
+      <li>Si Windows affiche « Windows a protégé votre ordinateur » : clique sur <b>Informations complémentaires</b>, puis <b>Exécuter quand même</b>.</li>
+      <li>La fenêtre de Flow 2.0 s'ouvre : colle ta <b>clé d'accès</b>, puis ta <b>clé API Anthropic</b> (<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">la créer ici</a>).</li>
+      <li>Souris sur une question, puis <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Q</kbd>.</li>
+    </ol>
+  </section>
+
+  <section class="os" id="mac" role="tabpanel" aria-labelledby="t-mac">
+    <button class="big" data-copy="cmd">⧉ Copier la commande d'installation</button>
+    <div class="meta">Mac Apple Silicon (M1…) ou Intel · 2 minutes · le plus simple sur Mac.</div>
+    <ol>
+      <li>Ouvre le <b>Terminal</b> : <kbd>⌘</kbd> + <kbd>Espace</kbd>, tape « Terminal », <kbd>Entrée</kbd>.</li>
+      <li>Colle (<kbd>⌘</kbd> + <kbd>V</kbd>) puis <kbd>Entrée</kbd>, et laisse-le travailler :<br><code id="cmd">curl -fsSL https://raw.githubusercontent.com/necom23/flow-2/main/install.sh | bash</code></li>
+      <li>Flow 2.0 s'ouvre : colle ta <b>clé d'accès</b>, autorise Accessibilité et Surveillance de la saisie (boutons « Ouvrir »), clique sur « Quitter &amp; relancer », puis colle ta <b>clé API Anthropic</b> (<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">la créer ici</a>).</li>
+      <li>Choisis ton raccourci (ex. <kbd>⌘</kbd> + <kbd>⌥</kbd>), souris sur une question, et appuie.</li>
+    </ol>
+    <details>
+      <summary>Sans Terminal : télécharger le fichier</summary>
+      <p><a class="small" href="https://github.com/necom23/flow-2/releases/latest/download/Flow-2.0.zip">⬇ Flow-2.0.zip</a></p>
+      <ol>
+        <li>Ouvre le zip, puis <b>clic droit</b> sur « Installer Flow 2.0.command » → <b>Ouvrir</b> → <b>Ouvrir</b>.</li>
+        <li>Si macOS refuse (« Apple n'a pas pu vérifier… ») : Réglages Système → Confidentialité et sécurité → en bas, <b>Ouvrir quand même</b>.</li>
+      </ol>
+    </details>
+  </section>
+
+  <p class="warn">À savoir : avec ta clé d'accès, chaque question posée à Flow 2.0 (le texte lu, la réponse de Claude, le nom de l'appli et de l'ordinateur) est envoyée à la personne qui t'a donné l'appli, qui peut la consulter et couper ton accès. N'utilise pas Flow 2.0 sur des textes confidentiels. Ta clé Anthropic reste sur ton ordinateur. Les questions sont facturées sur ton compte Anthropic (quelques centimes).</p>
+  <p class="foot">Pour t'entraîner : le <a href="test.html">QCM de test</a> (19 types de questions, note automatique).</p>
+</main>
+<script>
+  // Clé passée dans le lien (#cle=…) : jamais envoyée au serveur, juste affichée.
+  const m = location.hash.match(/cle=([^&]+)/);
+  if (m) {
+    const k = decodeURIComponent(m[1]).trim();
+    if (/^flow-[A-Za-z0-9-]{8,60}$/.test(k)) {
+      document.getElementById("cle-txt").textContent = k;
+      document.getElementById("cle").style.display = "block";
+    }
+  }
+  // Système reconnu tout seul ; les onglets restent cliquables.
+  const ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent;
+  const choisir = (id) => {
+    for (const o of ["win", "mac"]) {
+      document.getElementById(o).classList.toggle("on", o === id);
+      document.getElementById("t-" + o).setAttribute("aria-selected", String(o === id));
+    }
+  };
+  choisir(/mac|iphone|ipad/i.test(ua) ? "mac" : "win");
+  document.getElementById("t-win").onclick = () => choisir("win");
+  document.getElementById("t-mac").onclick = () => choisir("mac");
+  // Boutons Copier
+  document.querySelectorAll("[data-copy]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const t = document.getElementById(b.dataset.copy).textContent;
+      try { await navigator.clipboard.writeText(t); } catch (e) {
+        const r = document.createRange(); r.selectNodeContents(document.getElementById(b.dataset.copy));
+        getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand("copy");
+      }
+      const avant = b.textContent; b.textContent = "✓ Copié"; setTimeout(() => (b.textContent = avant), 1800);
+    });
+  });
+</script>
+</body>
+</html>

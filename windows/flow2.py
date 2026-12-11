@@ -24,7 +24,7 @@ import webbrowser
 import flow_acces
 
 APP_NAME = "Flow 2.0"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 TEST_URL = "https://necom23.github.io/flow-2/test.html"
 KEY_URL = "https://console.anthropic.com/settings/keys"
 SUPPORT_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)

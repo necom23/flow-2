@@ -39,15 +39,27 @@ def _appareil():
 
 
 def normaliser(cle):
-    """flow-XXXXX-XXXXX-XXXXX-XXXXX, ou "" si ça n'en a pas la forme."""
-    s = "".join(str(cle or "").split()).upper().replace("_", "")
-    if s.startswith("FLOW"):
-        s = s[4:]
-    s = s.replace("-", "")
+    """La clé telle que le serveur la range, ou "" si ça n'a pas la forme
+    d'une clé Flow. Formats : flow-<mot>-XXXX-XXXX (flow-lifetime-XJ4K-9QM7)
+    et l'ancien flow-XXXXX-XXXXX-XXXXX-XXXXX. Un format inconnu mais
+    plausible est envoyé tel quel : c'est le serveur qui tranche."""
     ok = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-    if len(s) != 20 or any(c not in ok for c in s):
+    brut = "-".join(str(cle or "").replace("_", " ").split())
+    parts = [p for p in brut.split("-") if p]
+    if not parts or parts[0].lower() != "flow":
         return ""
-    return "flow-" + "-".join(s[i:i + 5] for i in range(0, 20, 5))
+    if len(parts) == 4:
+        mot, a, b = parts[1].lower(), parts[2].upper(), parts[3].upper()
+        if (mot.isalnum() and mot.isascii() and 2 <= len(mot) <= 16 and len(a) == 4
+                and len(b) == 4 and all(c in ok for c in a + b)):
+            return "flow-%s-%s-%s" % (mot, a, b)
+    s = "".join(parts[1:]).upper()
+    if len(s) == 20 and all(c in ok for c in s):
+        return "flow-" + "-".join(s[i:i + 5] for i in range(0, 20, 5))
+    reste = "-".join(parts[1:])
+    if 6 <= len(reste) <= 60 and all(c.isascii() and (c.isalnum() or c == "-") for c in reste):
+        return "flow-" + reste
+    return ""
 
 
 class Acces:
