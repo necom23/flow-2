@@ -1,0 +1,6 @@
+# Flow 2.0 pour Windows (Python 3.12). Même SDK Anthropic que la version Mac.
+anthropic==2.4.0
+comtypes>=1.4.8
+pystray==0.19.5
+pillow>=11.0
+pyinstaller>=6.11

@@ -1,0 +1,237 @@
+"""Test de bout en bout de Flow 2.0 pour Windows, sur une vraie page.
+
+Lancé par la fabrication (GitHub Actions, vrai Windows) : ouvre le QCM de
+test dans un navigateur, met la souris sur chaque question et lance le même
+déroulé que le raccourci. Seule la réponse de Claude est simulée (la bonne,
+lue dans la page) : on teste la lecture de la page et les clics, pas Claude.
+
+Usage : Flow-2.0.exe --e2e <chrome|edge|firefox> <test.html> <rapport.json>
+"""
+
+import ctypes
+import html as htmlmod
+import json
+import os
+import re
+import subprocess
+import time
+import traceback
+import unicodedata
+from ctypes import wintypes as wt
+from pathlib import Path
+
+import engine
+import uia
+import winsys
+
+BROWSERS = {
+    "chrome": [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+               r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"],
+    "edge": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"],
+    "firefox": [r"C:\Program Files\Mozilla Firefox\firefox.exe"],
+}
+
+_LINES = []
+
+
+def log(*a):
+    line = time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a)
+    _LINES.append(line)
+
+
+def norm(s):
+    s = unicodedata.normalize("NFD", str(s or "").lower())
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return " ".join(s.split())
+
+
+def parse(path):
+    s = open(path, encoding="utf-8").read()
+    out = []
+    for m in re.finditer(r'<div class="q[^"]*" data-k="(\d+)" data-exp="([^"]*)">'
+                         r'(.*?)<p class="qt">(.*?)</p>', s, re.S):
+        q = htmlmod.unescape(re.sub(r"<[^>]+>", "", m.group(4))).strip()
+        out.append({"k": int(m.group(1)), "exp": htmlmod.unescape(m.group(2)), "q": q})
+    return out
+
+
+def fake_answer(qs):
+    """Ce que Claude répondrait, à partir des bonnes réponses de la page."""
+    def answer(req, on_text):
+        t = norm(req["text"])
+        q = next((x for x in qs if norm(x["q"]) in t or t in norm(x["q"])), None)
+        exp = q["exp"] if q else "bulle"
+        mode = req["mode"]
+        log("   claude(faux) mode", mode, "| question", req["text"][:60], "| options",
+            req.get("options"), "| page", len(req.get("context") or ""), "car.")
+        if mode == "choice":
+            want = [norm(w) for w in exp.split("|")]
+            nums = [i + 1 for i, o in enumerate(req.get("options") or [])
+                    if any(norm(o) == w or norm(o).endswith(" " + w) for w in want)]
+            return (", ".join(map(str, nums)) or "0"), None, ""
+        if mode in ("field", "fill", "select"):
+            if exp == "*":
+                return ("Le pixel Meta mesure ce que font les visiteurs sur le site. Il "
+                        "sert à suivre les ventes et à mieux cibler les publicités."), None, ""
+            return exp.lstrip("~"), None, ""
+        on_text("Oui")
+        return "Oui : l'eau bout à 100 °C au niveau de la mer.", None, ""
+    return answer
+
+
+class RecUI(engine.NullUI):
+    def __init__(self):
+        self.events = []
+
+    def bubble_start(self, x, y):
+        self.events.append("bulle")
+
+    def bubble_finish(self, answer, err, note):
+        self.events.append("bulle: " + (answer or err or "")[:60])
+
+    def notify(self, title, text):
+        self.events.append("notif: %s | %s" % (title, text[:80]))
+
+
+EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+
+def find_window(title_part, timeout=25):
+    end = time.time() + timeout
+    while time.time() < end:
+        found = []
+
+        def cb(h, _):
+            if ctypes.windll.user32.IsWindowVisible(h):
+                t = winsys.window_title(h)
+                if title_part in t:
+                    found.append(h)
+            return True
+        ctypes.windll.user32.EnumWindows(EnumWindowsProc(cb), 0)
+        if found:
+            return found[0]
+        time.sleep(0.5)
+    return None
+
+
+def find_question(hwnd, text, timeout=8):
+    """Élément texte de la page qui contient la question (le navigateur
+    n'expose sa page qu'après la première demande : on réessaie)."""
+    end = time.time() + timeout
+    while True:
+        el = _find_question(hwnd, text)
+        if el is not None or time.time() > end:
+            return el
+        time.sleep(0.5)
+
+
+def _find_question(hwnd, text):
+    u = uia.U()
+    root = u.ElementFromHandle(hwnd)
+    doc = uia._find_document(root) or root
+    snap = uia._snapshot(doc)
+    if snap is None:
+        return None
+    want, stack = norm(text), [snap]
+    while stack:
+        el = stack.pop()
+        if uia._val(el, uia.P_CT) == uia.T_TEXT and want in norm(uia._s(el, uia.P_NAME)):
+            return el
+        stack.extend(reversed(uia._kids(el)))
+    return None
+
+
+def page_texts(hwnd):
+    u = uia.U()
+    snap = uia._snapshot(uia._find_document(u.ElementFromHandle(hwnd)))
+    out, stack = [], [snap] if snap is not None else []
+    while stack:
+        el = stack.pop()
+        if uia._val(el, uia.P_CT) == uia.T_TEXT:
+            out.append(uia._s(el, uia.P_NAME))
+        stack.extend(reversed(uia._kids(el)))
+    return out
+
+
+def main(args):
+    browser, page, out = args[0], args[1], args[2]
+    engine.LOG = uia.LOG = log
+    rep = {"browser": browser, "results": [], "score": None}
+    proc = None
+    try:
+        exe = next((p for p in BROWSERS[browser] if os.path.exists(p)), None)
+        if not exe:
+            raise RuntimeError("navigateur introuvable : " + browser)
+        url = Path(page).resolve().as_uri()
+        prof = os.path.join(os.environ.get("TEMP", "."), "flow-e2e-" + browser)
+        os.makedirs(prof, exist_ok=True)
+        if browser == "firefox":
+            cmd = [exe, "-no-remote", "-profile", prof, "-new-window", url]
+        else:
+            cmd = [exe, "--user-data-dir=" + prof, "--no-first-run",
+                   "--no-default-browser-check", "--start-maximized", "--new-window",
+                   "--disable-features=Translate,msEdgeWelcomePage,msImplicitSignin",
+                   "--disable-sync", url]
+        log("lance", cmd)
+        proc = subprocess.Popen(cmd)
+        hwnd = find_window("QCM d")
+        if not hwnd:
+            raise RuntimeError("fenêtre du QCM introuvable")
+        ctypes.windll.user32.ShowWindow(hwnd, 3)                   # agrandie
+        winsys.bring_front(hwnd)
+        time.sleep(3)
+        qs = parse(page)
+        eng = engine.Engine(RecUI(), fake_answer(qs), {"ask_page_context": True})
+        for q in qs:
+            r = {"k": q["k"], "exp": q["exp"]}
+            try:
+                winsys.bring_front(hwnd)
+                el = find_question(hwnd, q["q"])
+                if el is None:
+                    r["err"] = "question introuvable"
+                    rep["results"].append(r)
+                    log("Q%d introuvable" % q["k"])
+                    continue
+                uia.scroll_into_view(el)
+                time.sleep(0.5)
+                rc = uia.element_rect(el)
+                x = rc[0] + min(40, max(4, (rc[2] - rc[0]) // 3))
+                y = (rc[1] + rc[3]) // 2
+                winsys.set_cursor(x, y)
+                time.sleep(0.3)
+                log("Q%d souris en" % q["k"], (x, y), q["q"][:50])
+                eng.ui.events = []
+                t0 = time.time()
+                res = eng.handle_at(x, y)
+                r.update({k: res.get(k) for k in ("mode", "answer", "err", "note", "typed",
+                                                  "options", "nodes")})
+                r["secs"] = round(time.time() - t0, 2)
+                r["ui"] = eng.ui.events
+                log("Q%d →" % q["k"], json.dumps(r, ensure_ascii=False))
+            except Exception:
+                r["err"] = traceback.format_exc()
+                log("Q%d plantage" % q["k"], r["err"])
+            rep["results"].append(r)
+            time.sleep(0.4)
+        time.sleep(1.2)
+        texts = page_texts(hwnd)
+        rep["score"] = next((t for t in texts if re.fullmatch(r"\d+ / \d+", t.strip())), None)
+        rep["statuses"] = [t for t in texts if t.startswith(("✓", "✗", "pas répondu"))]
+        try:
+            from PIL import ImageGrab
+            ImageGrab.grab(all_screens=True).save(os.path.splitext(out)[0] + ".png")
+        except Exception as e:
+            log("capture:", e)
+    except Exception:
+        rep["fatal"] = traceback.format_exc()
+    finally:
+        rep["log"] = _LINES
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(rep, f, ensure_ascii=False, indent=1)
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+    return 0

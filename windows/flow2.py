@@ -1,0 +1,789 @@
+"""Flow 2.0 pour Windows — Claude répond à tes questions, d'un raccourci.
+
+Souris sur une question (QCM, formulaire, quiz, mail…) puis le raccourci
+(Ctrl + Alt + Q par défaut) : QCM coché, case remplie, sélection remplacée,
+ou une petite bulle répond près de la souris.
+
+Fils : Tk (fenêtres) sur le fil principal ; le raccourci (RegisterHotKey) ;
+l'icône près de l'horloge (pystray) ; un fil par question (UI Automation +
+Claude). Les autres fils passent par App.call() pour toucher aux fenêtres.
+"""
+
+import sys
+
+sys.coinit_flags = 0                       # COM en MTA (UI Automation), avant comtypes
+
+import json
+import os
+import queue
+import threading
+import time
+import traceback
+import webbrowser
+
+import flow_acces
+
+APP_NAME = "Flow 2.0"
+VERSION = "1.2.0"
+TEST_URL = "https://necom23.github.io/flow-2/test.html"
+KEY_URL = "https://console.anthropic.com/settings/keys"
+SUPPORT_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
+CONFIG_PATH = os.path.join(SUPPORT_DIR, "config.json")
+KEY_PATH = os.path.join(SUPPORT_DIR, "anthropic_key")
+LOG_PATH = os.path.join(SUPPORT_DIR, "flow.log")
+os.environ.setdefault("FLOW_SUPPORT_DIR", SUPPORT_DIR)    # lu par flow_ask
+
+ASK_MODELS = [
+    ("auto", "Auto — selon la question (recommandé)"),
+    ("claude-opus-5-5", "Opus 5.5 — le plus intelligent"),
+    ("claude-sonnet-5-5", "Sonnet 5.5 — équilibré"),
+    ("claude-haiku-5-5", "Haiku 5.5 — le plus rapide"),
+]
+HK_ASK = 1
+DEFAULTS = {
+    "hotkey": {"mods": 0x2 | 0x1, "vk": 0x51},      # Ctrl + Alt + Q
+    "ask_model": "auto",
+    "ask_page_context": True,                         # Claude lit toute la page
+}
+
+
+def resource(name):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
+
+
+def log(*a):
+    try:
+        os.makedirs(SUPPORT_DIR, exist_ok=True)
+        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 2_000_000:
+            os.replace(LOG_PATH, LOG_PATH + ".old")
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+    except OSError:
+        pass
+
+
+def load_config():
+    c = json.loads(json.dumps(DEFAULTS))
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            c.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    return c
+
+
+def save_config(c):
+    os.makedirs(SUPPORT_DIR, exist_ok=True)
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(c, f, ensure_ascii=False, indent=1)
+
+
+def load_api_key():
+    try:
+        with open(KEY_PATH, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def save_api_key(key):
+    os.makedirs(SUPPORT_DIR, exist_ok=True)
+    with open(KEY_PATH, "w", encoding="utf-8") as f:
+        f.write(key.strip())
+
+
+def autostart_command():
+    if getattr(sys, "frozen", False):
+        return '"%s"' % sys.executable
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return '"%s" "%s"' % (pyw if os.path.exists(pyw) else sys.executable,
+                          os.path.abspath(__file__))
+
+
+# =====================================================================
+# Bulle de réponse
+# =====================================================================
+BG, FG, MUTED, ACCENT, WARN = "#1d1d1f", "#f2f2f2", "#9a9a9a", "#f5c400", "#ff9f1c"
+
+
+class Bubble:
+    """Posée près de la souris, sans barre de titre ; la réponse s'y écrit au
+    fil de l'eau puis part dans le presse-papier. Ne prend jamais le focus.
+    Se ferme avec Échap, un clic ailleurs ou sa croix."""
+
+    WIDTH_CH = 48
+    MAX_LINES = 22
+
+    def __init__(self, root):
+        import tkinter as tk
+        self.tk = tk
+        self.root = root
+        self.win = None
+        self.visible = False
+        self.dismissed = False
+        self.pos = (0, 0)
+        self._mouse_was_down = True
+        self._shown_at = 0.0
+
+    def _build(self):
+        tk = self.tk
+        import winsys
+        w = tk.Toplevel(self.root)
+        w.withdraw()
+        w.overrideredirect(True)
+        w.attributes("-topmost", True)
+        w.configure(bg=BG, highlightthickness=1, highlightbackground="#3a3a3c")
+        top = tk.Frame(w, bg=BG)
+        top.pack(fill="x")
+        self.title = tk.Label(top, text="Flow 2.0", bg=BG, fg=ACCENT,
+                              font=("Segoe UI Semibold", 9), anchor="w", padx=14, pady=6)
+        self.title.pack(side="left")
+        x = tk.Label(top, text="✕", bg=BG, fg=MUTED, font=("Segoe UI", 10), padx=10,
+                     cursor="hand2")
+        x.pack(side="right")
+        x.bind("<Button-1>", lambda e: self.hide(dismiss=True))
+        self.txt = tk.Text(w, wrap="word", bg=BG, fg=FG, bd=0, highlightthickness=0,
+                           font=("Segoe UI", 11), padx=14, pady=2, width=self.WIDTH_CH,
+                           height=1, cursor="arrow", relief="flat", spacing2=2)
+        self.txt.pack(fill="both", expand=True)
+        self.foot = tk.Label(w, text="", bg=BG, fg=MUTED, font=("Segoe UI", 9),
+                             anchor="w", padx=14, pady=7)
+        self.foot.pack(fill="x")
+        w.update_idletasks()
+        try:
+            hwnd = int(w.wm_frame(), 16)
+            winsys.make_non_activating(hwnd)
+            winsys.round_corners(hwnd)
+        except Exception as e:
+            log("bulle: style", e)
+        self.win = w
+        self._poll()
+
+    def _set_text(self, text, color=FG):
+        self.txt.configure(state="normal", fg=color)
+        self.txt.delete("1.0", "end")
+        self.txt.insert("1.0", text)
+        self.txt.configure(state="disabled")
+        self._fit()
+
+    def _fit(self):
+        self.win.update_idletasks()
+        try:
+            n = self.txt.count("1.0", "end", "displaylines")
+            n = n[0] if isinstance(n, tuple) else int(n or 1)
+        except Exception:
+            n = self.txt.get("1.0", "end").count("\n") + 1
+        self.txt.configure(height=max(1, min(n, self.MAX_LINES)))
+        self.win.update_idletasks()
+        self._place()
+
+    def _place(self):
+        import winsys
+        x, y = self.pos
+        w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+        l, t, r, b = winsys.work_area(x, y)
+        nx, ny = x + 14, y + 20
+        if nx + w > r:
+            nx = max(l, x - w - 14)
+        if ny + h > b:
+            ny = max(t, y - h - 14)
+        self.win.geometry("+%d+%d" % (nx, ny))
+
+    def _show(self):
+        import winsys
+        prev = winsys.foreground()
+        self.win.deiconify()
+        self.win.lift()
+        self.win.attributes("-topmost", True)
+        self.win.update_idletasks()
+        if prev and winsys.foreground() != prev:
+            winsys.bring_front(prev)       # le focus reste dans l'app d'origine
+        self.visible = True
+        self._shown_at = time.time()
+        self._mouse_was_down = True
+
+    def start(self, x, y):
+        if self.win is None:
+            self._build()
+        self.pos = (x, y)
+        self.dismissed = False
+        self._set_text("…", MUTED)
+        self.foot.configure(text="Claude réfléchit…", fg=MUTED)
+        self._show()
+
+    def update(self, text):
+        if self.win is None or self.dismissed:
+            return
+        self._set_text(text)
+
+    def finish(self, answer, err, note):
+        import winsys
+        if self.win is None:
+            self._build()
+        if answer:
+            winsys.clip_set(answer)
+        if self.dismissed and not err:
+            return
+        if err:
+            self._set_text(err + (("\n\n" + answer) if answer else ""), WARN)
+            self.foot.configure(text="Échap ou clic ailleurs pour fermer", fg=MUTED)
+        else:
+            self._set_text(answer)
+            self.foot.configure(text=(note + " · " if note else "")
+                               + "Réponse copiée · Échap ou clic ailleurs pour fermer",
+                               fg=MUTED)
+        if not self.visible:
+            self._show()
+
+    def hide(self, dismiss=False):
+        if self.win is not None:
+            self.win.withdraw()
+        self.visible = False
+        if dismiss:
+            self.dismissed = True
+
+    def _poll(self):
+        import winsys
+        try:
+            if self.visible:
+                if winsys.key_down(winsys.VK_ESCAPE):
+                    self.hide(dismiss=True)
+                down = winsys.key_down(winsys.VK_LBUTTON)
+                if down and not self._mouse_was_down and time.time() - self._shown_at > 0.3:
+                    x, y = winsys.cursor_pos()
+                    wx, wy = self.win.winfo_rootx(), self.win.winfo_rooty()
+                    ww, wh = self.win.winfo_width(), self.win.winfo_height()
+                    if not (wx <= x <= wx + ww and wy <= y <= wy + wh):
+                        self.hide(dismiss=True)
+                self._mouse_was_down = down
+        except Exception as e:
+            log("bulle:", e)
+        self.root.after(60, self._poll)
+
+
+# =====================================================================
+# Fenêtre de réglages
+# =====================================================================
+class Settings:
+    def __init__(self, app):
+        self.app = app
+        self.win = None
+        self.capturing = False
+
+    def open(self):
+        if self.win is not None and self.win.winfo_exists():
+            self.win.deiconify()
+            self.win.lift()
+            self.win.focus_force()
+            return
+        self._build()
+
+    def _build(self):
+        import tkinter as tk
+        from tkinter import ttk
+        import winsys
+        app = self.app
+        w = tk.Toplevel(app.root)
+        self.win = w
+        w.title(APP_NAME)
+        w.resizable(False, False)
+        try:
+            w.iconbitmap(resource("icon.ico"))
+        except Exception:
+            pass
+        f = ttk.Frame(w, padding=(22, 18, 22, 16))
+        f.pack(fill="both", expand=True)
+        s = ttk.Style(w)
+        s.configure("Title.TLabel", font=("Segoe UI Semibold", 17))
+        s.configure("H.TLabel", font=("Segoe UI Semibold", 11))
+        s.configure("Mut.TLabel", foreground="#666666")
+        s.configure("Ok.TLabel", foreground="#1e8e3e")
+        s.configure("Err.TLabel", foreground="#c5221f")
+        s.configure("Combo.TLabel", font=("Segoe UI Semibold", 12), padding=(10, 4),
+                    relief="solid", borderwidth=1)
+
+        ttk.Label(f, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(f, text="Claude répond à tes questions, d'un raccourci.",
+                  style="Mut.TLabel").pack(anchor="w", pady=(0, 12))
+
+        # 0. Clé d'accès Flow 2.0
+        ttk.Label(f, text="Ta clé d'accès Flow 2.0", style="H.TLabel").pack(anchor="w")
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(6, 2), fill="x")
+        self.acc_var = tk.StringVar(value=app.acces.cle())
+        acc_entry = ttk.Entry(row, textvariable=self.acc_var, width=38)
+        acc_entry.pack(side="left")
+        ttk.Button(row, text="Coller", command=self._paste_acces).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Enregistrer", command=self._save_acces).pack(side="left",
+                                                                           padx=(6, 0))
+        acc_entry.bind("<Return>", lambda e: self._save_acces())
+        ok_acc = bool(app.acces.cle()) and app.acces.etat.get("ok")
+        self.acc_status = ttk.Label(
+            f, text=("✓ Accès actif" + (" : " + app.acces.nom() if app.acces.nom() else ".")
+                     if ok_acc else (app.acces.etat.get("message") or flow_acces.SANS_CLE)),
+            style="Ok.TLabel" if ok_acc else "Err.TLabel", wraplength=440)
+        self.acc_status.pack(anchor="w")
+        ttk.Label(f, text=flow_acces.AVERTISSEMENT, style="Mut.TLabel",
+                  wraplength=440).pack(anchor="w", pady=(2, 14))
+
+        # 1. Raccourci
+        ttk.Label(f, text="1. Ton raccourci", style="H.TLabel").pack(anchor="w")
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(6, 2))
+        self.combo_lbl = ttk.Label(row, text=app.hotkey_text(), style="Combo.TLabel")
+        self.combo_lbl.pack(side="left")
+        self.change_btn = ttk.Button(row, text="Changer", command=self._start_capture)
+        self.change_btn.pack(side="left", padx=(10, 0))
+        self.hk_status = ttk.Label(f, text="Souris sur une question (QCM, formulaire, "
+                                           "quiz…), puis ce raccourci.", style="Mut.TLabel")
+        self.hk_status.pack(anchor="w", pady=(2, 14))
+        if not app.hotkey_ok:
+            self.hk_status.configure(text="Ce raccourci est déjà pris par une autre appli : "
+                                          "clique sur Changer.", style="Err.TLabel")
+
+        # 2. Clé API
+        ttk.Label(f, text="2. Ta clé API Anthropic", style="H.TLabel").pack(anchor="w")
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(6, 2), fill="x")
+        self.key_var = tk.StringVar(value=load_api_key())
+        self.key_entry = ttk.Entry(row, textvariable=self.key_var, show="•", width=38)
+        self.key_entry.pack(side="left")
+        ttk.Button(row, text="Coller", command=self._paste_key).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Enregistrer", command=self._save_key).pack(side="left",
+                                                                         padx=(6, 0))
+        menu = tk.Menu(w, tearoff=0)
+        menu.add_command(label="Coller", command=self._paste_key)
+        self.key_entry.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
+        self.key_entry.bind("<Return>", lambda e: self._save_key())
+        has_key = bool(load_api_key())
+        self.key_status = ttk.Label(
+            f, text="✓ Clé enregistrée." if has_key else
+            "Colle ta clé (elle commence par sk-ant-), puis Enregistrer.",
+            style="Ok.TLabel" if has_key else "Mut.TLabel")
+        self.key_status.pack(anchor="w")
+        link = ttk.Label(f, text="Pas encore de clé ? La créer sur console.anthropic.com",
+                         foreground="#1a73e8", cursor="hand2")
+        link.pack(anchor="w", pady=(2, 14))
+        link.bind("<Button-1>", lambda e: webbrowser.open(KEY_URL))
+
+        # 3. Réglages
+        ttk.Label(f, text="3. Réglages", style="H.TLabel").pack(anchor="w")
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(6, 4))
+        ttk.Label(row, text="Modèle :").pack(side="left")
+        labels = [lbl for _, lbl in ASK_MODELS]
+        ids = [i for i, _ in ASK_MODELS]
+        cur = app.config.get("ask_model", "auto")
+        self.model_var = tk.StringVar(value=labels[ids.index(cur)] if cur in ids else labels[0])
+        cb = ttk.Combobox(row, textvariable=self.model_var, values=labels, state="readonly",
+                          width=38)
+        cb.pack(side="left", padx=(8, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self._set_model(ids[labels.index(
+            self.model_var.get())]))
+        self.page_var = tk.BooleanVar(value=bool(app.config.get("ask_page_context", True)))
+        ttk.Checkbutton(f, text="Claude lit toute la page (plus juste, un peu plus cher)",
+                        variable=self.page_var, command=self._set_page).pack(anchor="w")
+        self.auto_var = tk.BooleanVar(value=bool(winsys.autostart_get(APP_NAME)))
+        ttk.Checkbutton(f, text="Lancer Flow 2.0 au démarrage de Windows",
+                        variable=self.auto_var, command=self._set_auto).pack(anchor="w",
+                                                                             pady=(2, 16))
+
+        row = ttk.Frame(f)
+        row.pack(fill="x")
+        ttk.Button(row, text="Tester sur un QCM",
+                   command=lambda: webbrowser.open(TEST_URL)).pack(side="left")
+        ttk.Button(row, text="Quitter Flow 2.0", command=app.quit).pack(side="right")
+        ttk.Label(f, text="Flow 2.0 reste ouvert en fond : son icône est près de l'horloge "
+                          "(flèche ^ en bas à droite).", style="Mut.TLabel",
+                  wraplength=440).pack(anchor="w", pady=(12, 0))
+        ttk.Label(f, text="Version %s" % VERSION, style="Mut.TLabel").pack(anchor="w")
+
+        w.protocol("WM_DELETE_WINDOW", self._close)
+        w.bind("<KeyPress>", self._on_key)
+        w.update_idletasks()
+        sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
+        w.geometry("+%d+%d" % ((sw - w.winfo_reqwidth()) // 2,
+                               max(20, (sh - w.winfo_reqheight()) // 3)))
+        w.deiconify()
+        w.lift()
+        w.attributes("-topmost", True)
+        w.after(300, lambda: w.attributes("-topmost", False))
+        w.focus_force()
+        if not has_key:
+            self.key_entry.focus_set()
+
+    def _close(self):
+        if self.capturing:
+            self._end_capture(None, None)
+        self.win.destroy()
+        self.win = None
+
+    # ---- raccourci
+    def _start_capture(self):
+        self.capturing = True
+        self.app.hk.clear(HK_ASK)
+        self.combo_lbl.configure(text="Appuie sur tes touches…")
+        self.change_btn.configure(text="Annuler", command=lambda: self._end_capture(None, None))
+        self.hk_status.configure(text="Ex. : Ctrl + Alt + Q. Au moins Ctrl, Alt ou Win, "
+                                      "plus une touche. Échap pour annuler.", style="Mut.TLabel")
+        self.win.focus_force()
+
+    def _on_key(self, e):
+        if not self.capturing:
+            return
+        import winsys
+        vk = int(e.keycode)
+        if vk == winsys.VK_ESCAPE:
+            self._end_capture(None, None)
+            return "break"
+        if vk in winsys.MODIFIER_VKS:
+            return "break"
+        mods = winsys.current_mods()
+        if not mods & (winsys.MOD_CONTROL | winsys.MOD_ALT | winsys.MOD_WIN):
+            self.hk_status.configure(text="Ajoute Ctrl, Alt ou Win à ta touche.",
+                                     style="Err.TLabel")
+            return "break"
+        self._end_capture(mods, vk)
+        return "break"
+
+    def _end_capture(self, mods, vk):
+        self.capturing = False
+        self.change_btn.configure(text="Changer", command=self._start_capture)
+        app = self.app
+        if mods is None:
+            app.register_hotkey()
+            self.combo_lbl.configure(text=app.hotkey_text())
+            self.hk_status.configure(text="Souris sur une question (QCM, formulaire, quiz…), "
+                                          "puis ce raccourci.", style="Mut.TLabel")
+            return
+        old = dict(app.config["hotkey"])
+        app.config["hotkey"] = {"mods": mods, "vk": vk}
+        if app.register_hotkey():
+            save_config(app.config)
+            self.hk_status.configure(text="✓ C'est enregistré. Souris sur une question, "
+                                          "puis ce raccourci.", style="Ok.TLabel")
+        else:
+            app.config["hotkey"] = old
+            app.register_hotkey()
+            self.hk_status.configure(text="Ce raccourci est déjà pris par Windows ou une "
+                                          "autre appli : choisis-en un autre.",
+                                     style="Err.TLabel")
+        self.combo_lbl.configure(text=app.hotkey_text())
+
+    # ---- clé
+    def _paste_acces(self):
+        import winsys
+        t = (winsys.clip_get() or "").strip()
+        if t:
+            self.acc_var.set(t)
+            self._save_acces()
+
+    def _save_acces(self):
+        brut = self.acc_var.get()
+        self.acc_status.configure(text="Je vérifie ta clé…", style="Mut.TLabel")
+
+        def check():
+            ok, msg = self.app.acces.enregistrer(brut)
+            log("clé d'accès:", "acceptée" if ok else "refusée", "|", msg)
+            def show():
+                if self.win:
+                    self.acc_status.configure(text=("✓ " if ok else "") + msg,
+                                              style="Ok.TLabel" if ok else "Err.TLabel")
+                    if ok:
+                        self.acc_var.set(self.app.acces.cle())
+            self.app.call(show)
+        threading.Thread(target=check, daemon=True).start()
+
+    def _paste_key(self):
+        import winsys
+        t = (winsys.clip_get() or "").strip()
+        if t:
+            self.key_var.set(t)
+            self._save_key()
+
+    def _save_key(self):
+        key = "".join(self.key_var.get().split())
+        if not key.startswith("sk-ant-"):
+            self.key_status.configure(text="Ça ne ressemble pas à une clé Anthropic : elle "
+                                           "commence par sk-ant-.", style="Err.TLabel")
+            return
+        save_api_key(key)
+        self.key_var.set(key)
+        self.key_status.configure(text="Clé enregistrée, je la vérifie…", style="Mut.TLabel")
+
+        def check():
+            msg, ok = "✓ Clé valide : c'est prêt ! Souris sur une question, puis ton raccourci.", True
+            try:
+                import anthropic
+                anthropic.Anthropic(api_key=key, max_retries=0, timeout=15).models.list(limit=1)
+            except Exception as e:
+                name = type(e).__name__
+                ok = False
+                if name in ("AuthenticationError", "PermissionDeniedError"):
+                    msg = "Clé refusée par Anthropic : recopie-la depuis la console."
+                else:
+                    msg, ok = "✓ Clé enregistrée (vérification impossible : internet ?).", True
+            self.app.call(lambda: self.win and self.key_status.configure(
+                text=msg, style="Ok.TLabel" if ok else "Err.TLabel"))
+        threading.Thread(target=check, daemon=True).start()
+
+    # ---- réglages
+    def _set_model(self, mid):
+        self.app.config["ask_model"] = mid
+        save_config(self.app.config)
+
+    def _set_page(self):
+        self.app.config["ask_page_context"] = bool(self.page_var.get())
+        save_config(self.app.config)
+
+    def _set_auto(self):
+        import winsys
+        try:
+            winsys.autostart_set(APP_NAME, autostart_command() if self.auto_var.get() else None)
+        except OSError as e:
+            log("démarrage auto:", e)
+
+
+# =====================================================================
+# Application
+# =====================================================================
+class TkUI:
+    """Interface vue par le moteur (appelée depuis un autre fil)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def bubble_start(self, x, y):
+        self.app.call(self.app.bubble.start, x, y)
+
+    def bubble_update(self, text):
+        self.app.call(self.app.bubble.update, text)
+
+    def bubble_finish(self, answer, err, note):
+        self.app.call(self.app.bubble.finish, answer, err, note)
+
+    def notify(self, title, text):
+        self.app.notify(title, text)
+
+
+class App:
+    def __init__(self):
+        import tkinter as tk
+        import winsys
+        import engine
+        import uia
+        engine.LOG = uia.LOG = log
+        self.config = load_config()
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.root.title(APP_NAME)
+        try:
+            self.root.iconbitmap(default=resource("icon.ico"))
+        except Exception:
+            pass
+        self.q = queue.Queue()
+        self.bubble = Bubble(self.root)
+        self.settings = Settings(self)
+        self.busy = threading.Lock()
+        self.acces = flow_acces.Acces(SUPPORT_DIR, "windows", VERSION, log)
+        self.answer_fn = engine.claude_answer_fn(
+            load_api_key, lambda: self.config.get("ask_model", "auto"))
+        self.engine = engine.Engine(TkUI(self), self.answer_fn, self.config)
+        self.hk = winsys.HotkeyThread(self._on_hotkey)
+        self.hk.start()
+        self.hotkey_ok = self.register_hotkey()
+        self.tray = None
+        self._start_tray()
+        self.root.after(30, self._pump)
+        log("démarrage", VERSION, "| raccourci", self.hotkey_text(), "| ok", self.hotkey_ok)
+        if not self.acces.cle() or not load_api_key() or not self.hotkey_ok:
+            self.root.after(400, self.settings.open)
+        else:
+            threading.Thread(target=self.acces.verifier, daemon=True).start()
+            self.notify(APP_NAME, "Prêt : souris sur une question, puis %s."
+                        % self.hotkey_text())
+
+    def hotkey_text(self):
+        import winsys
+        hk = self.config.get("hotkey") or DEFAULTS["hotkey"]
+        return winsys.combo_text(hk["mods"], hk["vk"])
+
+    def register_hotkey(self):
+        hk = self.config.get("hotkey") or DEFAULTS["hotkey"]
+        ok = self.hk.set(HK_ASK, int(hk["mods"]), int(hk["vk"]))
+        self.hotkey_ok = ok
+        if self.tray is not None:
+            self.tray.title = "%s — %s" % (APP_NAME, self.hotkey_text())
+        return ok
+
+    def _start_tray(self):
+        try:
+            import pystray
+            from PIL import Image
+            img = Image.open(resource("icon.png"))
+            menu = pystray.Menu(
+                pystray.MenuItem("Réglages…", lambda: self.call(self.settings.open),
+                                 default=True),
+                pystray.MenuItem("Tester sur un QCM", lambda: webbrowser.open(TEST_URL)),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Quitter Flow 2.0", lambda: self.call(self.quit)))
+            self.tray = pystray.Icon("Flow 2.0", img, "%s — %s" % (APP_NAME, self.hotkey_text()),
+                                     menu)
+            self.tray.run_detached()
+        except Exception as e:
+            log("icône:", e, traceback.format_exc())
+            self.tray = None
+
+    def notify(self, title, text):
+        log("notif:", title, "|", text)
+        try:
+            if self.tray is not None:
+                self.tray.notify(text, title)
+        except Exception as e:
+            log("notif:", e)
+
+    def call(self, fn, *a):
+        self.q.put((fn, a))
+
+    def _pump(self):
+        try:
+            while True:
+                fn, a = self.q.get_nowait()
+                try:
+                    fn(*a)
+                except Exception:
+                    log("interface:", traceback.format_exc())
+        except queue.Empty:
+            pass
+        self.root.after(30, self._pump)
+
+    def _on_hotkey(self, hid):
+        if hid == HK_ASK:
+            threading.Thread(target=self._ask, daemon=True).start()
+
+    def _ask(self):
+        if not self.busy.acquire(blocking=False):
+            log("raccourci: une question est déjà en cours")
+            return
+        try:
+            log("raccourci", self.hotkey_text())
+            ok, msg = self.acces.autorise()
+            if not ok:
+                log("accès refusé:", msg)
+                self.notify(APP_NAME, msg)
+                self.call(self.settings.open)
+                return
+            if not load_api_key():
+                self.notify(APP_NAME, "Il manque ta clé API Anthropic : colle-la dans la "
+                                      "fenêtre de Flow 2.0.")
+                self.call(self.settings.open)
+                return
+            t0 = time.time()
+            self.answer_fn.meta = {}
+            r = self.engine.on_shortcut() or {}
+            if r.get("mode"):
+                self._journal(r, time.time() - t0)
+        except Exception:
+            log("analyse:", traceback.format_exc())
+            self.notify(APP_NAME, "Oups, ça n'a pas marché. Réessaie.")
+        finally:
+            self.busy.release()
+
+    def _journal(self, r, secs):
+        """Historique (la personne est prévenue dans les réglages)."""
+        meta = self.answer_fn.meta or {}
+        usage = meta.get("usage") or {}
+        q = r.get("question") or ""
+        if r.get("options"):
+            q += "\nChoix : " + " / ".join(r["options"])
+        self.acces.journal(
+            mode=r["mode"], appli=r.get("app", ""), titre=r.get("title", ""),
+            question=q, reponse=r.get("answer") or "", modele=meta.get("model", ""),
+            erreur=r.get("err") or (r.get("note") if not r.get("typed") and
+                                     r["mode"] != "explain" else "") or "",
+            duree_ms=int(secs * 1000),
+            tokens_entree=usage.get("in"), tokens_sortie=usage.get("out"))
+
+    def quit(self):
+        log("quitter")
+        try:
+            self.hk.clear(HK_ASK)
+        except Exception:
+            pass
+        try:
+            if self.tray is not None:
+                self.tray.stop()
+        except Exception:
+            pass
+        self.root.after(50, lambda: os._exit(0))
+
+    def run(self):
+        self.root.mainloop()
+
+
+# =====================================================================
+# Modes spéciaux (fabrication)
+# =====================================================================
+def selftest(out):
+    """Vérifie que l'exe contient tout (lancé par la fabrication)."""
+    rep = {"ok": False}
+    try:
+        import winsys
+        winsys.dpi_aware()
+        import uia
+        import engine  # noqa: F401
+        import flow_ask
+        import anthropic
+        import pystray  # noqa: F401
+        from PIL import Image
+        import tkinter as tk
+        u = uia.U()
+        fg = winsys.foreground()
+        rep["uia_root"] = u.GetRootElement().CurrentName
+        rep["foreground"] = winsys.window_title(fg)
+        rep["anthropic"] = anthropic.__version__
+        rep["prompt_pc"] = "installé sur le PC de" in flow_ask.SYSTEM
+        rep["icon"] = Image.open(resource("icon.png")).size
+        r = tk.Tk()
+        r.withdraw()
+        rep["tk"] = r.tk.call("info", "patchlevel")
+        r.destroy()
+        rep["clip"] = winsys.clip_set("flow-selftest") and winsys.clip_get() == "flow-selftest"
+        import tempfile
+        # Le serveur des clés d'accès répond (une clé bidon doit être refusée).
+        rep["acces"] = flow_acces.Acces(tempfile.mkdtemp(), "windows", VERSION).enregistrer(
+            "flow-AAAAA-AAAAA-AAAAA-AAAAA")
+        rep["ok"] = True
+    except Exception:
+        rep["error"] = traceback.format_exc()
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    return 0 if rep["ok"] else 1
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--selftest"]:
+        sys.exit(selftest(args[1] if len(args) > 1 else "selftest.json"))
+    if args[:1] == ["--e2e"]:
+        import winsys
+        winsys.dpi_aware()
+        import e2e
+        sys.exit(e2e.main(args[1:]))
+    import winsys
+    winsys.dpi_aware()
+    if not winsys.single_instance():
+        winsys.message_box("Flow 2.0 est déjà ouvert : son icône est près de l'horloge "
+                           "(flèche ^ en bas à droite de l'écran). Clic dessus pour les "
+                           "réglages.")
+        return
+    try:
+        App().run()
+    except Exception:
+        log("plantage:", traceback.format_exc())
+        raise
+
+
+if __name__ == "__main__":
+    main()
