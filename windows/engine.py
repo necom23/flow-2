@@ -245,9 +245,7 @@ class Engine:
         elif mode == "explain":
             self.ui.bubble_finish(answer, err, note)
         else:
-            if answer:
-                winsys.clip_set(answer)
-            self.ui.notify(note or "Flow 2.0", err or ("Réponse copiée : " + answer[:120]))
+            self.ui.notify(note or "Flow 2.0", err or ("Pas écrit : " + answer[:120]))
         return {"mode": mode, "answer": answer, "err": err, "note": note, "typed": typed,
                 "options": options, "question": text, "nodes": scan.get("nodes", 0),
                 "app": app_name, "title": scan.get("title", "")}

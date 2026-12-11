@@ -32,7 +32,7 @@ LIEN_PAGE = "https://necom23.github.io/flow-2/"
 DERNIERE_API = "https://api.github.com/repos/%s/releases/latest" % DEPOT
 FICHIER_MAC = "https://github.com/%s/releases/latest/download/Flow-2.0.zip" % DEPOT
 FICHIER_WINDOWS = "https://github.com/%s/releases/latest/download/Flow-2.0-Windows.exe" % DEPOT
-MAJ_TOUTES = 6 * 3600      # on regarde s'il y a du neuf au lancement puis toutes les 6 h
+MAJ_TOUTES = 3600         # on regarde s'il y a du neuf au lancement puis toutes les heures
 
 
 def version_tuple(v):

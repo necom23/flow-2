@@ -293,6 +293,11 @@ def copy_selection(timeout=0.6):
 
 def paste_text(text, restore=True):
     """Colle `text` là où est le curseur (Ctrl+V), puis rend le presse-papier."""
+    # Alt / Win / Maj encore enfoncées (raccourci de Flow) changeraient Ctrl+V
+    # en autre chose : on attend qu'elles soient relâchées (4 s au plus).
+    end = time.time() + 4
+    while time.time() < end and any(key_down(v) for v in (0x12, 0x5B, 0x5C, 0x10)):
+        time.sleep(0.05)
     saved = clip_get() if restore else None
     clip_set(text)
     time.sleep(0.03)

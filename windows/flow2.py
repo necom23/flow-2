@@ -24,7 +24,7 @@ import webbrowser
 import flow_acces
 
 APP_NAME = "Flow 2.0"
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 TEST_URL = "https://necom23.github.io/flow-2/test.html"
 KEY_URL = "https://console.anthropic.com/settings/keys"
 SUPPORT_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
@@ -281,8 +281,7 @@ class Bubble:
         import winsys
         if self.win is None:
             self._build()
-        if answer:
-            winsys.clip_set(answer)
+        # 11/12 : on ne copie plus la réponse dans le presse-papier.
         if self.dismissed and not err:
             return
         if err:
@@ -291,7 +290,7 @@ class Bubble:
         else:
             self._set_text(answer)
             self.foot.configure(text=(note + " · " if note else "")
-                               + "Réponse copiée · Échap ou clic ailleurs pour fermer",
+                               + "Échap ou clic ailleurs pour fermer",
                                fg=MUTED)
         if not self.visible:
             self._show()
@@ -715,10 +714,11 @@ class App:
                 self.tray.update_menu()
         except Exception as e:
             log("maj: menu:", e)
-        if v != self._maj_vue:
-            self._maj_vue = v
-            self.notify(APP_NAME, "Nouvelle version v%s : clic droit sur l'icône Flow 2.0 → "
-                                  "« Mettre à jour »." % v)
+        # 11/12 : mise à jour automatique, sans rien demander.
+        if v and getattr(sys, "frozen", False) and not self._maj_en_cours \
+                and time.time() - getattr(self, "_maj_echec_le", 0) > 3600:
+            log("maj: v%s disponible → installation automatique" % v)
+            self._maj_installer(v)
 
     def _maj_clic(self):
         from tkinter import messagebox
@@ -737,8 +737,16 @@ class App:
                 "se ferme et se relance tout seul (1 minute environ). Ta clé et tes "
                 "réglages sont gardés." % (VERSION, v)):
             return
+        self._maj_installer(v)
+
+    def _maj_installer(self, v):
+        eng = getattr(self, "engine", None)
+        if eng is not None and getattr(eng, "_inflight", None):
+            # Une analyse est en cours : on réessaie dans une minute.
+            threading.Timer(60, lambda: self.call(self._maj_annonce, v)).start()
+            return
         self._maj_en_cours = True
-        self.notify(APP_NAME, "Téléchargement de la v%s…" % v)
+        log("maj: téléchargement de la v%s" % v)
         try:
             if self.tray is not None:
                 self.tray.update_menu()
@@ -757,18 +765,15 @@ class App:
                 self.call(self.quit)
             except Exception as e:
                 log("maj: échec:", traceback.format_exc())
+                self._maj_echec_le = time.time()
                 self._maj_en_cours = False
                 self.notify(APP_NAME, "La mise à jour n'a pas marché (%s). Retélécharge "
                                       "Flow 2.0 depuis %s." % (e, flow_acces.LIEN_PAGE))
         threading.Thread(target=travail, daemon=True).start()
 
     def notify(self, title, text):
-        log("notif:", title, "|", text)
-        try:
-            if self.tray is not None:
-                self.tray.notify(text, title)
-        except Exception as e:
-            log("notif:", e)
+        # 11/12, Noah : « n'envoie jamais de notification » → journal seulement.
+        log("notification coupée:", title, "|", text)
 
     def call(self, fn, *a):
         self.q.put((fn, a))

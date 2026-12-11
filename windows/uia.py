@@ -1012,11 +1012,17 @@ def fill_field(field, text, replace=False):
     11/12 (« il faut appuyer plusieurs fois ») : si rien n'est arrivé dans la
     case, vrai clic dedans et on recolle, une fois."""
     before = _live_value(field)
-    if field.get("role") == "rich":
-        _click_center(field["el"])        # le curseur dans le texte de l'éditeur
+    # 11/12 : focus sans toucher à la souris ; clic seulement si refusé.
+    el = field["el"]
+    try:
+        el.SetFocus()
         time.sleep(0.2)
-    else:
-        _focus(field["el"])
+        focused = bool(el.CurrentHasKeyboardFocus)
+    except Exception:
+        focused = False
+    if not focused:
+        _click_center(el)
+        time.sleep(0.2)
     for essai in (1, 2):
         if replace and field.get("value"):
             winsys.key_combo(winsys.VK_CONTROL, ord("A"))
@@ -1031,6 +1037,9 @@ def fill_field(field, text, replace=False):
             if now is None or now != before:
                 return True
         if essai == 1:
+            now = _live_value(field)
+            if isinstance(now, str) and text.strip()[:20] in now:
+                return True               # arrivé en retard : surtout ne pas recoller
             LOG("écriture: rien n'est arrivé dans la case → clic dedans, je recolle")
             _click_center(field["el"])
             time.sleep(0.25)
