@@ -105,7 +105,7 @@ class RecUI(engine.NullUI):
 EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 
 
-def find_window(title_part, timeout=25):
+def find_window(title_part, timeout=60):
     end = time.time() + timeout
     while time.time() < end:
         found = []
@@ -128,7 +128,11 @@ def find_question(hwnd, text, timeout=8, prefix=False):
     n'expose sa page qu'après la première demande : on réessaie)."""
     end = time.time() + timeout
     while True:
-        el = _find_question(hwnd, text, prefix)
+        try:
+            el = _find_question(hwnd, text, prefix)
+        except Exception as e:          # page pas encore prête (COMError)
+            log("find_question: page pas prête", e)
+            el = None
         if el is not None or time.time() > end:
             return el
         time.sleep(0.5)
