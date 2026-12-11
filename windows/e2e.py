@@ -225,6 +225,15 @@ def main(args):
                 uia.scroll_into_view(el)
                 time.sleep(0.5)
                 rc = uia.element_rect(el)
+                # Un éditeur qui garde le curseur peut ramener la page vers lui
+                # après coup : on attend que la question ne bouge plus.
+                for _ in range(6):
+                    time.sleep(0.4)
+                    rc2 = uia.element_rect(el)
+                    if rc2 == rc:
+                        break
+                    uia.scroll_into_view(el)
+                    rc = rc2
                 x = rc[0] + min(40, max(4, (rc[2] - rc[0]) // 3))
                 y = (rc[1] + rc[3]) // 2
                 winsys.set_cursor(x, y)

@@ -89,7 +89,7 @@ class Engine:
             LOG("hover:", e)
             hover, pid = "", 0
         if hover and pid and pid != self.own_pid:
-            LOG("analyse: question sous la souris")
+            LOG("analyse: question sous la souris |", repr(hover[:70]))
             hwnd = winsys.window_at(x, y)
             return self.run(hover, pid, hwnd, (x, y), hover=True)
         saved = winsys.clip_get()
