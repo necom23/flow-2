@@ -221,7 +221,11 @@ def _clickable(el):
 
 
 def _press_card(el):
-    """Groupe cliquable au texte court (carte de réponse) → option, sinon None."""
+    """Groupe cliquable au texte court (carte de réponse) → option, sinon None.
+    Un groupe qui contient un vrai bouton radio n'est pas une carte : on lit
+    le bouton."""
+    if _has_control(el):
+        return None
     if not _clickable(el):
         return None
     label = _text_of(el, 12).strip()
@@ -461,6 +465,12 @@ def page_scan(hwnd, selection):
         idx is not None, "| cible", target and (
             target["kind"], target.get("label") or
             [o["label"] for o in target.get("options", [])]))
+    if target is None and idx is not None:
+        # Pour comprendre un raté : ce qui suit la question, en bref.
+        LOG("analyse: après la question →", " | ".join(
+            "%s:%s:%s" % (n["kind"], n.get("type", ""),
+                          (n.get("label") if n["kind"] != "text" else n["text"])[:30])
+            for n in nodes[idx + 1:idx + 14]))
     question = nodes[idx]["text"].strip() if idx is not None else ""
     return {"title": title, "context": context.strip(), "target": target,
             "question": question, "nodes": len(nodes)}
