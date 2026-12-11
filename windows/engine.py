@@ -91,7 +91,8 @@ class Engine:
                            % (m["title"].replace('"', "'"), m["text"]) for m in self._mem)
 
     def memorize(self):
-        """Ctrl + Alt + L : garde la page sous la souris en mémoire ; les
+        """Ctrl + Alt + L : garde la page sous la souris en mémoire (ou, si du
+        texte est sélectionné, seulement cet extrait, qui s'ajoute) ; les
         questions suivantes s'en servent, même sur une autre page. Deux fois
         de suite sur la même page (moins de 4 s) = tout oublier.
         → l'emoji à montrer : ✅ gardée, 🗑️ oubliée, ❌ page illisible."""
@@ -102,13 +103,30 @@ class Engine:
         if not hwnd or not pid or pid == self.own_pid:
             LOG("mémoriser: pas de page sous la souris")
             return "❌"
+        # Texte sélectionné : on garde seulement cet extrait (presse-papier
+        # rendu tel qu'il était).
+        sel = ""
         try:
-            scan = uia.page_scan(hwnd, "", None) or {}
+            saved = winsys.clip_get()
+            sel = (winsys.copy_selection(timeout=0.5) or "").strip()
+            time.sleep(0.05)
+            if saved is not None:
+                winsys.clip_set(saved)
         except Exception as e:
-            LOG("mémoriser: page_scan:", e)
-            scan = {}
-        title = (scan.get("title") or winsys.window_title(hwnd) or "page").strip()
-        text = (scan.get("context") or "").strip()
+            LOG("mémoriser: sélection:", e)
+        if len(sel) >= 20:
+            import hashlib
+            title = "Extrait sélectionné %s" % hashlib.sha1(sel.encode("utf-8")).hexdigest()[:8]
+            text = sel
+            LOG("mémoriser: sélection |", len(sel), "car.")
+        else:
+            try:
+                scan = uia.page_scan(hwnd, "", None) or {}
+            except Exception as e:
+                LOG("mémoriser: page_scan:", e)
+                scan = {}
+            title = (scan.get("title") or winsys.window_title(hwnd) or "page").strip()
+            text = (scan.get("context") or "").strip()
         now = time.time()
         self.memo()                               # purge si expiré
         if self._mem and now - self._mem_t < 4 and self._mem[-1]["title"] == title:

@@ -24,7 +24,7 @@ import webbrowser
 import flow_acces
 
 APP_NAME = "Flow 2.0"
-VERSION = "1.2.6"
+VERSION = "1.2.7"
 TEST_URL = "https://necom23.github.io/flow-2/test.html"
 KEY_URL = "https://console.anthropic.com/settings/keys"
 SUPPORT_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
@@ -107,6 +107,60 @@ def telecharger_exe(dest):
             os.remove(dest)
             raise IOError("le fichier téléchargé n'est pas un programme Windows")
     return dest
+
+
+def _maj_dir():
+    return os.path.join(SUPPORT_DIR, "maj")
+
+
+def maj_preparee(dossier=None, version=None):
+    """Version téléchargée en fond qui attend le prochain démarrage, ou None
+    (une version déjà en place ou périmée est effacée)."""
+    d = dossier or _maj_dir()
+    try:
+        with open(os.path.join(d, "version.txt"), encoding="utf-8") as f:
+            v = f.read().strip()
+    except OSError:
+        return None
+    if os.path.exists(os.path.join(d, "Flow-2.0-Windows.exe")) and \
+            flow_acces.plus_recente(v, version or VERSION):
+        return v
+    import shutil
+    shutil.rmtree(d, ignore_errors=True)
+    return None
+
+
+def preparer_maj(v, dossier=None):
+    """11/12 : télécharge la nouvelle version À CÔTÉ, sans rien fermer ni
+    relancer. Elle prend la place de l'ancienne au prochain démarrage."""
+    d = dossier or _maj_dir()
+    os.makedirs(d, exist_ok=True)
+    tmp = os.path.join(d, "telechargement.exe")
+    telecharger_exe(tmp)
+    os.replace(tmp, os.path.join(d, "Flow-2.0-Windows.exe"))
+    with open(os.path.join(d, "version.txt"), "w", encoding="utf-8") as f:
+        f.write(v)
+
+
+def appliquer_maj_preparee(relancer=True):
+    """Au démarrage (l'appli s'ouvre de toute façon) : une version prête est
+    mise à la place de l'ancienne, puis lancée. Vrai = cette instance s'arrête."""
+    if not getattr(sys, "frozen", False):
+        return False
+    v = maj_preparee()
+    if not v:
+        return False
+    d = _maj_dir()
+    exe = os.path.abspath(sys.executable)
+    cmd = script_remplacement(os.path.join(d, "Flow-2.0-Windows.exe"), exe,
+                              os.path.join(d, "maj.cmd"), relancer=relancer)
+    try:
+        os.remove(os.path.join(d, "version.txt"))   # jamais deux fois de suite
+    except OSError:
+        pass
+    log("maj: v%s prête → mise en place au démarrage" % v)
+    lancer_cmd(cmd)
+    return True
 
 
 def resource(name):
@@ -400,7 +454,7 @@ class Settings:
                                            "quiz…), puis ce raccourci.", style="Mut.TLabel")
         self.hk_status.pack(anchor="w", pady=(2, 4))
         ttk.Label(f, text="Ctrl + Alt + L : mémorise la page sous la souris (ton cours, un "
-                          "document…), un ✅ s'affiche. Pendant 1 h, les questions s'en "
+                          "document…), ou seulement le texte sélectionné, un ✅ s'affiche. Pendant 1 h, les questions s'en "
                           "servent, même sur une autre page. Plusieurs pages possibles ; "
                           "deux fois de suite sur la même = tout oublier.",
                   style="Mut.TLabel", wraplength=430, justify="left").pack(
@@ -469,7 +523,8 @@ class Settings:
         ttk.Label(vrow, text="Flow 2.0 · version %s" % VERSION).pack(side="left")
         ttk.Button(vrow, text="Mettre à jour",
                    command=lambda: app.call(app._maj_clic)).pack(side="left", padx=(10, 0))
-        ttk.Label(f, text="Les mises à jour s'installent toutes seules ; ta clé d'accès, ta clé "
+        ttk.Label(f, text="Les mises à jour se téléchargent toutes seules et servent au prochain "
+                          "démarrage de Flow 2.0 (rien ne se ferme) ; ta clé d'accès, ta clé "
                           "API et tes réglages sont toujours gardés.", style="Mut.TLabel",
                   wraplength=440).pack(anchor="w")
 
@@ -724,6 +779,9 @@ class App:
         if self._maj_en_cours:
             return "Mise à jour en cours…"
         v = self.acces.maj_dispo()
+        prete = getattr(self, "_maj_prete", None)
+        if prete and not (v and flow_acces.plus_recente(v, prete)):
+            return "✓ v%s prête (au prochain démarrage)" % prete
         return ("⬆ Mettre à jour vers la v%s" % v) if v else "Rechercher une mise à jour"
 
     def _maj_annonce(self, v):
@@ -733,10 +791,14 @@ class App:
         except Exception as e:
             log("maj: menu:", e)
         # 11/12 : mise à jour automatique, sans rien demander.
+        # 11/12 : jamais de relance. La version est téléchargée en fond et prise
+        # au prochain démarrage de l'appli (connexion, réouverture).
+        prete = getattr(self, "_maj_prete", None) or maj_preparee()
         if v and getattr(sys, "frozen", False) and not self._maj_en_cours \
+                and not (prete and not flow_acces.plus_recente(v, prete)) \
                 and time.time() - getattr(self, "_maj_echec_le", 0) > 3600:
-            log("maj: v%s disponible → installation automatique" % v)
-            self._maj_installer(v)
+            log("maj: v%s disponible → téléchargement en fond (prise au prochain démarrage)" % v)
+            self._maj_installer(v, relancer=False)
 
     def _maj_clic(self):
         from tkinter import messagebox
@@ -750,9 +812,14 @@ class App:
             messagebox.showinfo(APP_NAME, "Version de développement : mets à jour à la main.")
             return
         log("maj: bouton → installation de la v%s" % v)
-        self._maj_installer(v)
+        if getattr(self, "_maj_prete", None) == v or maj_preparee() == v:
+            # Déjà téléchargée : on la met en place tout de suite (demandé).
+            if appliquer_maj_preparee(relancer=True):
+                self.quit()
+            return
+        self._maj_installer(v, relancer=True)
 
-    def _maj_installer(self, v):
+    def _maj_installer(self, v, relancer=True):
         eng = getattr(self, "engine", None)
         if eng is not None and getattr(eng, "_inflight", None):
             # Une analyse est en cours : on réessaie dans une minute.
@@ -769,6 +836,13 @@ class App:
         def travail():
             import tempfile
             try:
+                if not relancer:
+                    preparer_maj(v)
+                    self._maj_prete = v
+                    self._maj_en_cours = False
+                    log("maj: v%s téléchargée, prise au prochain démarrage" % v)
+                    self.call(self._maj_annonce, None)
+                    return
                 exe = os.path.abspath(sys.executable)
                 dossier = tempfile.mkdtemp(prefix="flow2-maj-")
                 neuf = telecharger_exe(os.path.join(dossier, "Flow-2.0-Windows.exe"))
@@ -997,7 +1071,14 @@ def update_test(out):
         rep["derniere"] = a.chercher_maj()
         exe = telecharger_exe(os.path.join(d, "dl.exe"))
         rep["taille"] = os.path.getsize(exe)
-        rep["ok"] = bool(rep["remplace"] and rep["derniere"] and rep["taille"] > 5_000_000)
+        # Mise à jour en fond : préparée sans rien relancer, reconnue au
+        # démarrage seulement si plus récente, effacée sinon.
+        dm = os.path.join(d, "maj")
+        preparer_maj("9.9.9", dm)
+        rep["preparee"] = maj_preparee(dm, "1.0.0")
+        rep["ignoree_si_deja_a_jour"] = maj_preparee(dm, "9.9.9") is None and not os.path.exists(dm)
+        rep["ok"] = bool(rep["remplace"] and rep["derniere"] and rep["taille"] > 5_000_000
+                         and rep["preparee"] == "9.9.9" and rep["ignoree_si_deja_a_jour"])
     except Exception:
         rep["error"] = traceback.format_exc()
     with open(out, "w", encoding="utf-8") as f:
@@ -1025,6 +1106,11 @@ def main():
                            "(flèche ^ en bas à droite de l'écran). Clic dessus pour les "
                            "réglages.")
         return
+    try:
+        if appliquer_maj_preparee():
+            return                   # la nouvelle version prend le relais
+    except Exception:
+        log("maj au démarrage:", traceback.format_exc())
     try:
         App().run()
     except Exception:

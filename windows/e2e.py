@@ -336,6 +336,23 @@ def main(args):
                 ok = e1 == "✅" and q1 in norm(memo) and e2 == "🗑️" and not eng.memo()
                 rep["memoire"] = {"ok": ok, "car": len(memo), "emojis": [e1, e2]}
                 log("mémoire", "ok" if ok else "RATÉ", rep["memoire"])
+                # Sélection + Ctrl + Alt + L : seulement l'extrait (indicatif).
+                el = find_question(hwnd, qs[0]["q"], timeout=4)
+                if el is not None:
+                    uia.scroll_into_view(el)
+                    time.sleep(0.8)
+                    rc = uia.element_rect(el)
+                    x, y = rc[0] + 10, (rc[1] + rc[3]) // 2
+                    for _ in range(3):                       # triple clic = la ligne
+                        winsys.click_at(x, y, restore=False)
+                    time.sleep(0.4)
+                    winsys.clip_set("PRESSE-PAPIER")
+                    e3 = eng.memorize()
+                    m = eng.memo()
+                    rep["selection"] = {"emoji": e3, "car": len(m), "extrait": "Extrait" in m,
+                                        "presse_papier": winsys.clip_get() == "PRESSE-PAPIER"}
+                    log("sélection", rep["selection"], repr(m[:120]))
+                    eng.memorize()
             except Exception:
                 rep["memoire"] = {"ok": False, "err": traceback.format_exc()}
             try:

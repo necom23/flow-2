@@ -32,6 +32,8 @@ for path in [a for a in args if a != "--check"]:
         print("   mémoire Ctrl+Alt+L :", "ok" if m.get("ok") else "RATÉ", m)
         if not m.get("ok"):
             bad = True
+    if "selection" in rep:
+        print("   sélection + Ctrl+Alt+L (indicatif) :", rep["selection"])
     for s in rep.get("statuses", []):
         print("   page:", s)
     if not check:
