@@ -51,7 +51,7 @@ def parse(path):
     (<div class="qtext"><p>…</p>, avec du gras dans la phrase)."""
     s = open(path, encoding="utf-8").read()
     out = []
-    for m in re.finditer(r'data-k="(\d+)" data-exp="([^"]*)">'
+    for m in re.finditer(r'data-k="(\d+)" data-exp="([^"]*)"[^>]*>'
                          r'(.*?)(?:<p class="qt">|<div class="qtext"><p>)(.*?)</p>', s, re.S):
         q = htmlmod.unescape(re.sub(r"<[^>]+>", "", m.group(4)))
         q = " ".join(q.split())
@@ -195,7 +195,8 @@ def main(args):
             r = {"k": q["k"], "exp": q["exp"]}
             try:
                 winsys.bring_front(hwnd)
-                el = find_question(hwnd, q["q"][:25])   # début : le gras coupe la phrase
+                # Phrase entière ; sinon son début (le gras la coupe en morceaux).
+                el = find_question(hwnd, q["q"], timeout=4) or find_question(hwnd, q["q"][:25])
                 if el is None:
                     r["err"] = "question introuvable"
                     rep["results"].append(r)

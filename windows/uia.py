@@ -312,8 +312,9 @@ def walk(root, max_nodes=20000, budget=5.0):
         enabled = _val(el, P_ENABLED) is not False
         if ct in _SKIP:
             continue
-        if ct in (T_DOCUMENT, T_GROUP, T_CUSTOM, T_PANE) and el is not root \
-                and _rich_editable(el):
+        # Page intégrée modifiable (TinyMCE) — pas un groupe : Chrome donne
+        # aussi une « valeur » modifiable aux groupes de faux boutons radio.
+        if ct == T_DOCUMENT and el is not root and _rich_editable(el):
             nodes.append({"kind": "field", "el": el, "role": "rich", "value": value,
                           "label": " ".join(x for x in (name, _s(el, P_HELP)) if x),
                           "enabled": enabled})
