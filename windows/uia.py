@@ -444,7 +444,7 @@ def find_target(nodes, idx, selection):
     for j in range(idx + 1, min(len(nodes), idx + 80)):
         n = nodes[j]
         nxt = nodes[j + 1] if j + 1 < len(nodes) else None
-        if n["kind"] == "select" and _LANG_RE.search(
+        if n["kind"] in ("select", "press") and _LANG_RE.search(
                 _norm(n.get("label", "") + " " + str(n.get("value") or ""))):
             continue                      # menu de langue / notifications (Moodle)
         if n["kind"] in ("option", "press"):
