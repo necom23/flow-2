@@ -47,6 +47,63 @@ DEFAULTS = {
 }
 
 
+# ------------------------------------------------------------ mise à jour
+def script_remplacement(neuf, exe, cmd, relancer=True):
+    """Écrit le .cmd qui attend que Flow 2.0 soit fermé, met le nouvel .exe à
+    la place de l'ancien et le relance. Si l'ancien reste bloqué (dossier
+    protégé), il lance le nouveau là où il a été téléchargé."""
+    neuf, exe = _court(neuf), _court(exe)     # « Léa » : cmd lit mal les accents
+    lignes = [
+        "@echo off",
+        "chcp 65001 >nul",
+        "set N=0",
+        ":attente",
+        "timeout /t 1 /nobreak >nul",
+        'move /y "%s" "%s" >nul 2>&1' % (neuf, exe),
+        "if not errorlevel 1 goto lance",
+        "set /a N+=1",
+        "if %N% lss 40 goto attente",
+        ('start "" "%s"' % neuf) if relancer else "rem",
+        "goto fin",
+        ":lance",
+        ('start "" "%s"' % exe) if relancer else "rem",
+        ":fin",
+        '(goto) 2>nul & del "%~f0"',
+    ]
+    with open(cmd, "w", encoding="utf-8") as f:
+        f.write("\r\n".join(lignes) + "\r\n")
+    return cmd
+
+
+def _court(path):
+    """Chemin court 8.3 (sans accents) quand Windows en fournit un."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(path, buf, 1024):
+            return buf.value
+    except Exception:
+        pass
+    return path
+
+
+def lancer_cmd(cmd, attendre=False):
+    import subprocess
+    flags = 0x08000000 | (0 if attendre else 0x00000008)   # sans fenêtre, détaché
+    p = subprocess.Popen(["cmd", "/c", cmd], creationflags=flags, close_fds=True)
+    if attendre:
+        p.wait(timeout=120)
+
+
+def telecharger_exe(dest):
+    flow_acces.telecharger(flow_acces.FICHIER_WINDOWS, dest, mini=5_000_000, timeout=300)
+    with open(dest, "rb") as f:
+        if f.read(2) != b"MZ":
+            os.remove(dest)
+            raise IOError("le fichier téléchargé n'est pas un programme Windows")
+    return dest
+
+
 def resource(name):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
@@ -596,8 +653,11 @@ class App:
         self.hk = winsys.HotkeyThread(self._on_hotkey)
         self.hk.start()
         self.hotkey_ok = self.register_hotkey()
+        self._maj_en_cours = False
+        self._maj_vue = None
         self._start_tray()
         self.root.after(30, self._pump)
+        self.acces.surveiller_maj(lambda v: self.call(self._maj_annonce, v))
         log("démarrage", VERSION, "| raccourci", self.hotkey_text(), "| ok", self.hotkey_ok)
         if not self.acces.cle() or not load_api_key() or not self.hotkey_ok:
             self.root.after(400, self.settings.open)
@@ -628,6 +688,8 @@ class App:
                 pystray.MenuItem("Réglages…", lambda: self.call(self.settings.open),
                                  default=True),
                 pystray.MenuItem("Tester sur un QCM", lambda: webbrowser.open(TEST_URL)),
+                pystray.MenuItem(lambda item: self._maj_texte(),
+                                 lambda: self.call(self._maj_clic)),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Quitter Flow 2.0", lambda: self.call(self.quit)))
             self.tray = pystray.Icon("Flow 2.0", img, "%s — %s" % (APP_NAME, self.hotkey_text()),
@@ -636,6 +698,66 @@ class App:
         except Exception as e:
             log("icône:", e, traceback.format_exc())
             self.tray = None
+
+    # ---------------------------------------------------- mise à jour
+    def _maj_texte(self):
+        if self._maj_en_cours:
+            return "Mise à jour en cours…"
+        v = self.acces.maj_dispo()
+        return ("⬆ Mettre à jour vers la v%s" % v) if v else "Rechercher une mise à jour"
+
+    def _maj_annonce(self, v):
+        try:
+            if self.tray is not None:
+                self.tray.update_menu()
+        except Exception as e:
+            log("maj: menu:", e)
+        if v != self._maj_vue:
+            self._maj_vue = v
+            self.notify(APP_NAME, "Nouvelle version v%s : clic droit sur l'icône Flow 2.0 → "
+                                  "« Mettre à jour »." % v)
+
+    def _maj_clic(self):
+        from tkinter import messagebox
+        if self._maj_en_cours:
+            return
+        v = self.acces.chercher_maj() or self.acces.maj_dispo()
+        if not v:
+            messagebox.showinfo(APP_NAME, "Flow 2.0 est à jour (v%s)." % VERSION)
+            return
+        if not getattr(sys, "frozen", False):
+            messagebox.showinfo(APP_NAME, "Version de développement : mets à jour à la main.")
+            return
+        if not messagebox.askyesno(
+                "Mettre à jour Flow 2.0 ?",
+                "Passer de la v%s à la v%s ?\n\nFlow 2.0 télécharge la nouvelle version, "
+                "se ferme et se relance tout seul (1 minute environ). Ta clé et tes "
+                "réglages sont gardés." % (VERSION, v)):
+            return
+        self._maj_en_cours = True
+        self.notify(APP_NAME, "Téléchargement de la v%s…" % v)
+        try:
+            if self.tray is not None:
+                self.tray.update_menu()
+        except Exception:
+            pass
+
+        def travail():
+            import tempfile
+            try:
+                exe = os.path.abspath(sys.executable)
+                dossier = tempfile.mkdtemp(prefix="flow2-maj-")
+                neuf = telecharger_exe(os.path.join(dossier, "Flow-2.0-Windows.exe"))
+                cmd = script_remplacement(neuf, exe, os.path.join(dossier, "maj.cmd"))
+                log("maj: v%s téléchargée, remplacement de" % v, exe)
+                lancer_cmd(cmd)
+                self.call(self.quit)
+            except Exception as e:
+                log("maj: échec:", traceback.format_exc())
+                self._maj_en_cours = False
+                self.notify(APP_NAME, "La mise à jour n'a pas marché (%s). Retélécharge "
+                                      "Flow 2.0 depuis %s." % (e, flow_acces.LIEN_PAGE))
+        threading.Thread(target=travail, daemon=True).start()
 
     def notify(self, title, text):
         log("notif:", title, "|", text)
@@ -792,8 +914,36 @@ def startup_test(out):
     return 0 if rep["ok"] else 1
 
 
+def update_test(out):
+    """CI : la dernière version se télécharge et le .cmd remplace bien un .exe."""
+    import tempfile
+    rep = {"ok": False}
+    try:
+        d = tempfile.mkdtemp(prefix="flow2-test-maj-Léa-")
+        cible, neuf = os.path.join(d, "Flow 2.0.exe"), os.path.join(d, "neuf.exe")
+        with open(cible, "w") as f:
+            f.write("VIEUX")
+        with open(neuf, "w") as f:
+            f.write("NEUF")
+        lancer_cmd(script_remplacement(neuf, cible, os.path.join(d, "maj.cmd"), relancer=False),
+                   attendre=True)
+        rep["remplace"] = open(cible).read() == "NEUF" and not os.path.exists(neuf)
+        a = flow_acces.Acces(d, "windows", "0.0.1", log)
+        rep["derniere"] = a.chercher_maj()
+        exe = telecharger_exe(os.path.join(d, "dl.exe"))
+        rep["taille"] = os.path.getsize(exe)
+        rep["ok"] = bool(rep["remplace"] and rep["derniere"] and rep["taille"] > 5_000_000)
+    except Exception:
+        rep["error"] = traceback.format_exc()
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    return 0 if rep["ok"] else 1
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["--update-test"]:
+        sys.exit(update_test(args[1] if len(args) > 1 else "update.json"))
     if args[:1] == ["--startup-test"]:
         sys.exit(startup_test(args[1] if len(args) > 1 else "startup.json"))
     if args[:1] == ["--selftest"]:
