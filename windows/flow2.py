@@ -772,7 +772,7 @@ class App:
         threading.Thread(target=travail, daemon=True).start()
 
     def notify(self, title, text):
-        # 11/12, Noah : « n'envoie jamais de notification » → journal seulement.
+        # 11/12 : jamais de notification (demande explicite) → journal seulement.
         log("notification coupée:", title, "|", text)
 
     def call(self, fn, *a):
